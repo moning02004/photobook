@@ -24,8 +24,19 @@ function Photos() {
     const qc = useQueryClient();
     const [source, setSource] = useState<number | null>(null);
     const onlyNew = params.get("new") === "1";
-    const {data: sources} = useQuery({queryKey: ["sources", group.id], queryFn: () => api<Source[]>(`/groups/${group.id}/sources`)});
+    const {data: sources} = useQuery({
+        queryKey: ["sources", group.id], queryFn: () => api<Source[]>(`/groups/${group.id}/sources`),
+        refetchInterval: (q) => (q.state.data?.some((s) => s.sync_status === "running") ? 3000 : false),
+    });
     const list = usePhotos(group.id, {source, onlyNew});
+    const syncing = sources?.filter((s) => s.sync_status === "running") ?? [];
+    const problems = sources?.filter((s) => s.sync_error && s.sync_status !== "running") ?? [];
+    // 가져오기가 끝나면 사진을 다시 읽는다
+    const wasSyncing = useRef(false);
+    useEffect(() => {
+        if (wasSyncing.current && syncing.length === 0) void qc.invalidateQueries({queryKey: ["photos", group.id]});
+        wasSyncing.current = syncing.length > 0;
+    }, [syncing.length, qc, group.id]);
     const fileRef = useRef<HTMLInputElement>(null);
     const [uploading, setUploading] = useState<string | null>(null);
     const more = useRef<HTMLDivElement>(null);
@@ -83,9 +94,19 @@ function Photos() {
                     {sources.map((s) => <Chip key={s.id} active={source === s.id} onClick={() => setSource(s.id)}>{s.name}</Chip>)}
                 </div>
             ) : null}
+            {syncing.length > 0 ? (
+                <p className="mx-5 my-2 flex items-center gap-2 text-[13px] text-ink3"><Spinner/>&apos;{syncing[0].name}&apos;에서 사진을 가져오는 중이에요…</p>
+            ) : null}
+            {problems.map((s) => (
+                <button key={s.id} onClick={() => router.push("/settings")}
+                        className="mx-5 my-1.5 block w-[calc(100%-40px)] text-left rounded-xl bg-bad-soft px-3.5 py-2.5 text-[13px] text-bad cursor-pointer">
+                    <b>{s.name}</b> · {s.sync_error}
+                </button>
+            ))}
             {list.isLoading ? <Loading/> : days.length === 0 ? (
-                <Empty title={onlyNew ? "새 사진이 없어요" : "아직 사진이 없어요"}
-                       desc="설정에서 Synology Photos 공유 링크나 NAS 앨범을 넣으면 사진을 가져와요."
+                <Empty title={onlyNew ? "새 사진이 없어요" : syncing.length > 0 ? "사진을 가져오고 있어요" : "아직 사진이 없어요"}
+                       desc={syncing.length > 0 ? "처음에는 미리보기를 만드느라 몇 분 걸릴 수 있어요. 끝나면 바로 보여요."
+                           : "설정에서 Synology Photos 공유 링크나 NAS 앨범을 넣으면 사진을 가져와요."}
                        action={onlyNew ? <button onClick={() => router.replace("/photos")} className="text-accent-text font-bold cursor-pointer">모든 사진 보기</button> : undefined}/>
             ) : days.map((d) => (
                 <section key={d.day}>

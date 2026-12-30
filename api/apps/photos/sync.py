@@ -2,7 +2,8 @@
 
 1. NAS 목록을 찍은 시각 최신순으로 읽다가, 이미 아는 가장 최근 사진보다 하루 넘게 오래된 것이 나오면 멈춘다.
 2. 모르는 사진만 한 번에 만들고(bulk_create), NAS 썸네일(xl)을 받아 화면용 webp 와 선명도·dHash 를 만든다.
-3. 처음 연결한 출처는 SYNC_INITIAL_DAYS(기본 400일)까지만 거슬러 올라간다.
+3. 처음 가져올 때: 공유 링크·NAS 앨범은 전부, 개인 공간 전체는 최근 INITIAL_DAYS(400일)까지만.
+4. 미리보기를 못 받은 사진(key 없음)은 다음 가져오기 때 다시 받는다. 받지 못한 사진이 있으면 이유를 sync_error 에 남긴다.
 """
 import logging
 import uuid
@@ -35,13 +36,20 @@ def client_for(source: Source) -> Client:
     return nas.client()
 
 
-def _store_thumb(client: Client, photo_id: int, item_id: int, cache_key: str) -> dict | None:
+RETRY_THUMBS = 500  # 한 번에 다시 받아 볼 미리보기 수
+
+
+def _store_thumb(client: Client, photo_id: int, item_id: int, cache_key: str) -> dict | str:
+    """성공하면 고칠 값, 실패하면 이유"""
     try:
         data = client.thumbnail(item_id, cache_key, "xl")
         p = images.process(data)
-    except (SynologyError, images.BadImage) as e:
+    except SynologyError as e:
         log.warning("썸네일 %s 실패: %s", item_id, e)
-        return None
+        return str(e)
+    except images.BadImage as e:
+        log.warning("썸네일 %s 실패: %s", item_id, e)
+        return "NAS 가 준 미리보기를 읽지 못했어요."
     base = f"photos/{uuid.uuid4().hex}"
     storage.put_bytes(f"{base}.webp", p.full, "image/webp")
     storage.put_bytes(f"{base}_t.webp", p.thumb, "image/webp")
@@ -60,8 +68,12 @@ def sync(source_id: int) -> int:
     source = Source.objects.get(id=source_id)
     try:
         client = client_for(source)
-        since = (source.newest_taken_at - timedelta(days=1)) if source.newest_taken_at else \
-            timezone.now() - timedelta(days=INITIAL_DAYS)
+        if source.newest_taken_at:
+            since = source.newest_taken_at - timedelta(days=1)
+        elif source.kind == Source.LIBRARY:
+            since = timezone.now() - timedelta(days=INITIAL_DAYS)
+        else:  # 공유 링크·앨범은 정해진 사진 묶음이라 오래된 사진도 다 가져온다
+            since = None
         album_id = source.album_id if source.kind == Source.ALBUM else None
         fresh = [it for it in client.iter_items(album_id=album_id, since=since) if it.type != "video"]
         known = set(Photo.objects.filter(source=source, external_id__in=[it.id for it in fresh])
@@ -69,25 +81,28 @@ def sync(source_id: int) -> int:
         new_items = [it for it in fresh if it.id not in known]
         now = timezone.now()
         with transaction.atomic():
-            created = Photo.objects.bulk_create([
+            Photo.objects.bulk_create([
                 Photo(group_id=source.group_id, source=source, external_id=it.id, cache_key=it.cache_key,
                       filename=it.filename, taken_at=it.taken_at or now, width=it.width, height=it.height,
                       filesize=it.filesize, tags=it.tags, people=it.people)
                 for it in new_items], batch_size=500)
-        # bulk_create 가 id 를 돌려주지 않는 DB 도 있어 다시 읽는다
-        rows = list(Photo.objects.filter(source=source, external_id__in=[it.id for it in new_items], key="")
-                    .values_list("id", "external_id", "cache_key"))
+        # 미리보기가 없는 사진: 방금 만든 것 + 전에 실패한 것 (bulk_create 가 id 를 안 주는 DB 도 있어 다시 읽는다)
+        rows = list(Photo.objects.filter(source=source, key="").order_by("-taken_at")
+                    .values_list("id", "external_id", "cache_key")[:RETRY_THUMBS + len(new_items)])
         with ThreadPoolExecutor(max_workers=THUMB_WORKERS) as pool:
-            done = [r for r in pool.map(lambda r: _store_thumb(client, *r), rows) if r]
+            results = list(pool.map(lambda r: _store_thumb(client, *r), rows))
+        done = [r for r in results if isinstance(r, dict)]
+        failed = [r for r in results if isinstance(r, str)]
         Photo.objects.bulk_update([Photo(**d) for d in done], ["key", "thumb_key", "sharpness", "dhash"], batch_size=200)
+        error = f"사진 {len(failed)}장의 미리보기를 받지 못했어요: {failed[0]}"[:300] if failed else ""
         newest = max((it.taken_at for it in fresh if it.taken_at), default=source.newest_taken_at)
-        Source.objects.filter(id=source.id).update(sync_status="idle", sync_error="", synced_at=now,
-                                                   newest_taken_at=newest)
+        Source.objects.filter(id=source.id).update(sync_status="failed" if failed and not done else "idle",
+                                                   sync_error=error, synced_at=now, newest_taken_at=newest)
         if source.kind != Source.SHARE:
             NasConnection.objects.filter(group_id=source.group_id).update(last_ok_at=now, last_error="")
-        if created:
-            _notify_new(source, len(created))
-        return len(created)
+        if done:
+            _notify_new(source, len(done))
+        return len(done)
     except SynologyError as e:
         Source.objects.filter(id=source_id).update(sync_status="failed", sync_error=str(e)[:300], synced_at=timezone.now())
         return 0

@@ -212,6 +212,17 @@ class ShareLinkTest(TestCase):
         with self.assertRaises(SynologyError):
             parse_share_link("https://example.com/album/1")
 
+    def test_guest_thumbnail_falls_back_to_sharing_path(self):
+        c = Client("https://nas", passphrase="Pp1")
+        c._versions, c._share_ready = {}, True
+        refused = mock.Mock(status_code=200, headers={"Content-Type": "application/json"},
+                            json=mock.Mock(return_value={"success": False, "error": {"code": 105}}))
+        image = mock.Mock(status_code=200, headers={"Content-Type": "image/jpeg"}, content=b"jpg")
+        with mock.patch.object(c.http, "get", side_effect=[refused, image]) as get:
+            self.assertEqual(c.thumbnail(1, "ck"), b"jpg")
+        self.assertIn("/mo/sharing/webapi/", get.call_args_list[1].args[0])
+        self.assertEqual(get.call_args_list[1].kwargs["params"]["passphrase"], "Pp1")
+
     def test_client_relogins_once_on_expired_session(self):
         c = Client("https://nas", "a", "p", sid="old")
         c._versions = {}
@@ -222,6 +233,32 @@ class ShareLinkTest(TestCase):
                 mock.patch.object(c.http, "post", side_effect=[resp[1]]):
             self.assertEqual(c.list_items(), [])
         self.assertEqual(c.sid, "new")
+
+
+class SyncFixTest(Base):
+    def test_share_imports_old_photos(self):
+        for i, it in enumerate(self.fake.items):  # 몇 년 전 사진만 있는 공유 앨범
+            it.taken_at = datetime(2019, 5, 1 + i, tzinfo=UTC)
+        src = self.add_share()
+        r = self.api.get(f"/api/groups/{self.group.id}/photos").json()
+        self.assertEqual(len(r["items"]), 5)
+        self.assertEqual(self.api.get(f"/api/groups/{self.group.id}/sources").json()[0]["photo_count"], 5)
+        self.assertEqual(Source.objects.get(id=src.id).sync_error, "")
+
+    def test_failed_thumbnails_are_reported_and_retried(self):
+        good = self.fake.thumbnail
+        self.fake.thumbnail = mock.Mock(side_effect=SynologyError("NAS 가 요청을 거절했어요 (코드 105)."))
+        src = self.add_share()
+        s = self.api.get(f"/api/groups/{self.group.id}/sources").json()[0]
+        self.assertEqual(s["photo_count"], 0)  # 사진 화면에 안 보이는 것은 세지 않는다
+        self.assertEqual(s["sync_status"], "failed")
+        self.assertIn("5장의 미리보기", s["sync_error"])
+        self.assertIn("105", s["sync_error"])
+        # NAS 가 고쳐지면 다음 가져오기에서 다시 받는다
+        self.fake.thumbnail = good
+        self.assertEqual(sync.sync(src.id), 5)
+        self.assertEqual(len(self.api.get(f"/api/groups/{self.group.id}/photos").json()["items"]), 5)
+        self.assertEqual(Source.objects.get(id=src.id).sync_error, "")
 
 
 class FlowTest(Base):

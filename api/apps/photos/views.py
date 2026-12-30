@@ -162,7 +162,9 @@ class NasAlbumsView(APIView):
 class SourceListView(APIView):
     def get(self, request, group_id):
         membership(request.user, group_id)
-        sources = Source.objects.filter(group_id=group_id).annotate(n=Count("photos")).order_by("id")
+        # 사진 화면에 보이는 것(미리보기 있는 사진)만 센다
+        sources = Source.objects.filter(group_id=group_id).annotate(
+            n=Count("photos", filter=~Q(photos__key=""))).order_by("id")
         return Response([source_json(s, s.n) for s in sources])
 
     def post(self, request, group_id):

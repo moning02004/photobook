@@ -240,16 +240,17 @@ class Client:
                 self._retrying = False
         raise SynologyError(ERRORS.get(code, f"NAS 가 요청을 거절했어요 (코드 {code})."), code)
 
-    def call(self, api: str, method: str, http: str = "GET", **params):
+    def call(self, api: str, method: str, http: str = "GET", *, stream: bool = False, **params):
+        """공유 링크 손님이 /webapi 에서 거절되면 /mo/sharing/webapi 로 한 번 더 (목록·썸네일·원본 모두)"""
         url, v = self._version(api)
         try:
-            return self._send(url, {"api": api, "version": v, "method": method, **params}, method=http)
+            return self._send(url, {"api": api, "version": v, "method": method, **params}, method=http, stream=stream)
         except SynologyError:
             if not self.guest or self._prefix:
                 raise
             self._prefix = "/mo/sharing"
             url, v = self._version(api)
-            return self._send(url, {"api": api, "version": v, "method": method, **params}, method=http)
+            return self._send(url, {"api": api, "version": v, "method": method, **params}, method=http, stream=stream)
 
     # ---- Photos --------------------------------------------------------------
 
@@ -292,8 +293,7 @@ class Client:
                             download_type="source")
 
     def _stream(self, api: str, method: str, **params):
-        url, v = self._version(api)
-        return self._send(url, {"api": api, "version": v, "method": method, **params}, stream=True)
+        return self.call(api, method, stream=True, **params)
 
     def albums(self, limit: int = 500) -> list[dict]:
         data = self.call("SYNO.Foto.Browse.Album", "list", offset=0, limit=limit, category="normal_share_with_me",
