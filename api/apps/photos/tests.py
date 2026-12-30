@@ -372,6 +372,37 @@ class FlowTest(Base):
         self.assertIn("사진이 없어요", book.error)
         self.assertIn("2026.10.01 ~ 2026.10.05", book.error)  # 사진이 있는 때를 알려 준다
 
+    def test_picked_period_wins_and_survives_retry(self):
+        self.add_share()  # 2026-10-01 ~ 10-05
+        r = self.api.post(f"/api/groups/{self.group.id}/books",
+                          {"prompt": "2020년 1월 베스트", "start": "2026-10-02", "end": "2026-10-03"}, format="json")
+        book = Book.objects.get(id=r.json()["id"])
+        self.assertEqual(book.status, Book.DONE, book.error)
+        self.assertEqual((book.criteria["start"], book.criteria["end"]), ("2026-10-02", "2026-10-03"))
+        self.assertEqual(book.items.count(), 2)
+        # 부탁을 고쳐 다시 골라도 고른 기간은 그대로
+        self.api.post(f"/api/books/{book.id}/retry", {"prompt": "아이 사진"}, format="json")
+        book.refresh_from_db()
+        self.assertEqual((book.criteria["start"], book.criteria["end"]), ("2026-10-02", "2026-10-03"))
+
+    def test_only_uploaded_photos_are_deletable(self):
+        src = self.add_share()
+        pid = Photo.objects.filter(source=src).first().id
+        self.assertFalse(self.api.get(f"/api/photos/{pid}").json()["deletable"])
+        self.assertEqual(self.api.delete(f"/api/photos/{pid}").status_code, 400)  # NAS 사진은 지우지 않는다
+        self.assertTrue(Photo.objects.filter(id=pid).exists())
+
+    def test_period_only_without_prompt(self):
+        self.add_share()
+        r = self.api.post(f"/api/groups/{self.group.id}/books", {"prompt": "", "start": "2026-10-01"}, format="json")
+        self.assertEqual(r.status_code, 201, r.content)
+        book = Book.objects.get(id=r.json()["id"])
+        self.assertEqual(book.status, Book.DONE, book.error)
+        self.assertEqual(book.title, "2026.10.1 부터 베스트")
+        bad = self.api.post(f"/api/groups/{self.group.id}/books", {"start": "2026-10-05", "end": "2026-10-01"}, format="json")
+        self.assertEqual(bad.status_code, 400)
+        self.assertEqual(self.api.post(f"/api/groups/{self.group.id}/books", {}, format="json").status_code, 400)
+
     def test_no_date_uses_all_photos(self):
         for i, it in enumerate(self.fake.items):  # 몇 년 전 사진만
             it.taken_at = datetime(2019, 5, 1 + i, tzinfo=UTC)

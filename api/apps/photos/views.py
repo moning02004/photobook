@@ -1,5 +1,5 @@
 import secrets
-from datetime import datetime
+from datetime import date, datetime
 
 from django.conf import settings
 from django.db import IntegrityError, transaction
@@ -293,7 +293,8 @@ class PhotoListView(APIView):
 class PhotoDetailView(APIView):
     def get(self, request, photo_id):
         p = _own_photo(request.user, photo_id)
-        return Response(photo_json(p) | {"edit": p.edit})
+        # 지우기는 직접 올린 사진만 (NAS 사진은 포토북에 쓴 사본만 있고 NAS 원본은 건드리지 않는다)
+        return Response(photo_json(p) | {"edit": p.edit, "deletable": p.source.kind == Source.UPLOAD})
 
     def delete(self, request, photo_id):
         p = _own_photo(request.user, photo_id)
@@ -401,14 +402,25 @@ class BookListView(APIView):
     def post(self, request, group_id):
         m = membership(request.user, group_id)
         prompt = str(request.data.get("prompt", "")).strip()[:300]
-        if not prompt:
-            return Response({"prompt": ["어떤 사진을 고를지 적어 주세요. 예: 2026년 10월 베스트 뽑아줘"]}, status=400)
+        period = {}
+        for k in ("start", "end"):
+            v = str(request.data.get(k) or "").strip()
+            if v:
+                try:
+                    period[k] = date.fromisoformat(v[:10]).isoformat()
+                except ValueError:
+                    return Response({k: ["날짜를 YYYY-MM-DD 로 주세요."]}, status=400)
+        if period.get("start") and period.get("end") and period["end"] < period["start"]:
+            return Response({"end": ["끝 날짜가 시작 날짜보다 앞이에요."]}, status=400)
+        if not prompt and not period:
+            return Response({"prompt": ["어떤 사진을 고를지 적거나 기간을 골라 주세요."]}, status=400)
         ids = [int(i) for i in request.data.get("source_ids") or [] if str(i).isdigit()]
         sources = list(Source.objects.filter(group=m.group, id__in=ids))
         if not Source.objects.filter(group=m.group).exists():
             return Response({"detail": "사진 모음이 없어요. 공유 링크나 NAS 앨범을 먼저 넣어 주세요."}, status=400)
         with transaction.atomic():
-            book = Book.objects.create(group=m.group, created_by=request.user, prompt=prompt, title=prompt[:40])
+            book = Book.objects.create(group=m.group, created_by=request.user, prompt=prompt, title=prompt[:40] or "포토북",
+                                       criteria={"period": period} if period else {})
             if sources:
                 book.sources.set(sources)
             jobs.submit(jobs.run_book, book.id)
@@ -476,7 +488,7 @@ class BookRetryView(APIView):
             return Response({"detail": "아직 고르는 중이에요."}, status=400)
         if request.data.get("prompt"):
             b.prompt = str(request.data["prompt"]).strip()[:300]
-            b.criteria = {}
+            b.criteria = {"period": b.criteria["period"]} if b.criteria.get("period") else {}  # 고른 기간은 그대로
         with transaction.atomic():
             Book.objects.filter(id=b.id).update(status=Book.PENDING, error="", progress="", prompt=b.prompt,
                                                 criteria=b.criteria, started_at=timezone.now())

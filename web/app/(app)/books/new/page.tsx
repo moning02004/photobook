@@ -5,7 +5,7 @@ import Link from "next/link";
 import {useRouter} from "next/navigation";
 import {type FormEvent, useState} from "react";
 import {LuCheck, LuSparkles} from "react-icons/lu";
-import {Button, Card, Empty, Loading, PageHeader, SectionTitle} from "@/components/ui";
+import {Button, Card, Chip, Empty, inputClass, Loading, PageHeader, SectionTitle} from "@/components/ui";
 import {api, toastError} from "@/lib/api";
 import {PROMPT_IDEAS} from "@/lib/format";
 import {useCurrentGroup} from "@/lib/group";
@@ -18,13 +18,17 @@ export default function NewBookPage() {
     const {data: sources, isLoading} = useQuery({queryKey: ["sources", group.id], queryFn: () => api<Source[]>(`/groups/${group.id}/sources`)});
     const [prompt, setPrompt] = useState("");
     const [picked, setPicked] = useState<number[]>([]);
+    const [period, setPeriod] = useState<PeriodKey>("all");
+    const [range, setRange] = useState({start: "", end: ""});
+    const {start, end} = period === "custom" ? range : PERIODS.find((x) => x.key === period)!.range();
+    const badRange = !!start && !!end && end < start;
     const [busy, setBusy] = useState(false);
 
     const submit = async (e: FormEvent) => {
         e.preventDefault();
         setBusy(true);
         try {
-            const b = await api<Book>(`/groups/${group.id}/books`, {method: "POST", body: {prompt, source_ids: picked}});
+            const b = await api<Book>(`/groups/${group.id}/books`, {method: "POST", body: {prompt, source_ids: picked, start: start || undefined, end: end || undefined}});
             await qc.invalidateQueries({queryKey: ["books"]});
             router.replace(`/books/${b.id}`);
         } catch (err) { toastError(err); setBusy(false); }
@@ -45,6 +49,20 @@ export default function NewBookPage() {
                                 className="h-8 px-3 rounded-full bg-fill text-ink2 text-[12.5px] font-semibold cursor-pointer">{t}</button>
                     ))}
                 </div>
+
+                <SectionTitle>기간</SectionTitle>
+                <div className="flex flex-wrap gap-1.5">
+                    {PERIODS.map((x) => <Chip key={x.key} active={period === x.key} onClick={() => setPeriod(x.key)}>{x.label}</Chip>)}
+                </div>
+                {period === "custom" ? (
+                    <div className="mt-2.5 flex items-center gap-2">
+                        <input type="date" aria-label="시작" className={`${inputClass} !h-11 text-[14.5px]`} value={range.start} max={range.end || undefined}
+                               onChange={(e) => setRange((r) => ({...r, start: e.target.value}))}/>
+                        <span className="text-ink4">~</span>
+                        <input type="date" aria-label="끝" className={`${inputClass} !h-11 text-[14.5px]`} value={range.end} min={range.start || undefined}
+                               onChange={(e) => setRange((r) => ({...r, end: e.target.value}))}/>
+                    </div>
+                ) : null}
 
                 <SectionTitle right={<span className="text-[12px] text-ink4">안 고르면 전체</span>}>사진 모음</SectionTitle>
                 {isLoading ? <Loading/> : !sources?.length ? (
@@ -69,10 +87,24 @@ export default function NewBookPage() {
                         })}
                     </Card>
                 )}
-                <Button type="submit" busy={busy} disabled={!prompt.trim() || !sources?.length} className="w-full mt-6 mb-6">
+                <Button type="submit" busy={busy} disabled={(!prompt.trim() && !start && !end) || badRange || !sources?.length} className="w-full mt-6 mb-6">
                     <LuSparkles size={18}/>AI로 고르기
                 </Button>
             </form>
         </div>
     );
 }
+
+type PeriodKey = "all" | "month" | "last" | "3m" | "year" | "custom";
+
+const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+/** 빠른 기간 (기기 날짜 기준). 고르면 부탁 속 날짜보다 먼저 쓴다 */
+const PERIODS: {key: PeriodKey; label: string; range: () => {start: string; end: string}}[] = [
+    {key: "all", label: "전체", range: () => ({start: "", end: ""})},
+    {key: "month", label: "이번 달", range: () => { const t = new Date(); return {start: iso(new Date(t.getFullYear(), t.getMonth(), 1)), end: iso(t)}; }},
+    {key: "last", label: "지난달", range: () => { const t = new Date(); return {start: iso(new Date(t.getFullYear(), t.getMonth() - 1, 1)), end: iso(new Date(t.getFullYear(), t.getMonth(), 0))}; }},
+    {key: "3m", label: "최근 3개월", range: () => { const t = new Date(); return {start: iso(new Date(t.getFullYear(), t.getMonth() - 3, t.getDate() + 1)), end: iso(t)}; }},
+    {key: "year", label: "올해", range: () => { const t = new Date(); return {start: iso(new Date(t.getFullYear(), 0, 1)), end: iso(t)}; }},
+    {key: "custom", label: "직접", range: () => ({start: "", end: ""})},
+];

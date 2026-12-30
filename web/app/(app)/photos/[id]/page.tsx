@@ -39,7 +39,7 @@ export default function PhotoPage() {
         } catch (e) { toastError(e); }
     };
     const remove = async () => {
-        if (!(await ask({title: "이 사진을 지울까요?", body: "직접 올린 사진만 지울 수 있어요.", confirm: "지우기", danger: true}))) return;
+        if (!(await ask({title: "이 사진을 지울까요?", confirm: "지우기", danger: true}))) return;
         try {
             await api(`/photos/${p.id}`, {method: "DELETE"});
             await qc.invalidateQueries({queryKey: ["photos"]});
@@ -75,9 +75,11 @@ export default function PhotoPage() {
                             <LuUndo2 size={17}/>원래대로
                         </button>
                     ) : null}
-                    <button onClick={remove} className="h-12 rounded-2xl text-ink3 font-semibold inline-flex items-center justify-center gap-2 cursor-pointer">
-                        <LuTrash2 size={17}/>지우기
-                    </button>
+                    {p.deletable ? (
+                        <button onClick={remove} className="h-12 rounded-2xl text-ink3 font-semibold inline-flex items-center justify-center gap-2 cursor-pointer">
+                            <LuTrash2 size={17}/>지우기
+                        </button>
+                    ) : null}
                 </div>
             </div>
         </div>

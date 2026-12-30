@@ -111,11 +111,12 @@ PARSE_SYSTEM = """너는 가족 사진첩 도우미다. 사용자의 부탁 한 
 TIME_WORDS = re.compile(r"\d|년|월|주|어제|오늘|그제|작년|올해|재작년|지난|이번|요즘|최근|봄|여름|가을|겨울|설날|추석|연말|방학")
 
 
-def parse_prompt(prompt: str, today: date | None = None) -> dict:
+def parse_prompt(prompt: str, today: date | None = None, period: dict | None = None) -> dict:
+    """period: 화면에서 고른 기간 {"start","end"} — 부탁 속 날짜보다 먼저"""
     today = today or datetime.now(KST).date()
     rules = parse_rules(prompt, today)
     llm: dict = {}
-    if ai.enabled():
+    if ai.enabled() and prompt.strip():
         try:
             llm = ai.chat_json(PARSE_SYSTEM.format(today=today.isoformat()), prompt)
         except ai.AIError as e:
@@ -131,6 +132,8 @@ def parse_prompt(prompt: str, today: date | None = None) -> dict:
     llm_dates = bool(TIME_WORDS.search(prompt))
     start = rules.get("start") or (as_date(llm.get("start")) if llm_dates else None)
     end = rules.get("end") or (as_date(llm.get("end")) if llm_dates else None)
+    if period and (period.get("start") or period.get("end")):
+        start, end = as_date(period.get("start")), as_date(period.get("end"))
     if start and end and end < start:
         start, end = end, start
     # 기간이 없으면 기간 없이 (고른 사진 모음 전체에서)
@@ -150,8 +153,14 @@ def parse_prompt(prompt: str, today: date | None = None) -> dict:
 def default_title(start: date | None, end: date | None) -> str:
     if start and end and start.day == 1 and start.month == end.month and start.year == end.year:
         return f"{start.year}년 {start.month}월 베스트"  # 한 달 전부 또는 이번 달(오늘까지)
+    if start and end and (start.month, start.day) == (1, 1) and start.year == end.year and end.month == 12 and end.day == 31:
+        return f"{start.year}년 베스트"
     if start and end:
         return f"{start.month}.{start.day} ~ {end.month}.{end.day} 베스트"
+    if start:
+        return f"{start.year}.{start.month}.{start.day} 부터 베스트"
+    if end:
+        return f"{end.year}.{end.month}.{end.day} 까지 베스트"
     return "우리 가족 베스트"
 
 

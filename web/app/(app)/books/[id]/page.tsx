@@ -115,7 +115,7 @@ export default function BookPage() {
                     <div className="relative p-5 pt-16 bg-gradient-to-t from-black/70 via-black/20 to-transparent text-white">
                         <p className="text-[12.5px] font-semibold opacity-80">{c ? periodText(c.start, c.end) : ""}{c?.theme ? ` · ${c.theme}` : ""}</p>
                         <h1 className="mt-1 text-[26px] font-extrabold tracking-tight leading-tight">{b.title}</h1>
-                        <p className="mt-1 text-[12.5px] opacity-80">“{b.prompt}” · {b.created_by ?? "자동"} · {ago(b.created_at)}</p>
+                        <p className="mt-1 text-[12.5px] opacity-80">{b.prompt ? `“${b.prompt}” · ` : ""}{b.created_by ?? "자동"} · {ago(b.created_at)}</p>
                         {b.summary ? <p className="mt-3 text-[14px] leading-relaxed">{b.summary}</p> : null}
                     </div>
                 </div>
@@ -290,7 +290,7 @@ function RetrySheet({open, onClose, book}: {open: boolean; onClose: () => void; 
         <Sheet open={open} onClose={onClose} title="다시 고르기">
             <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} rows={3} maxLength={300}
                       className="w-full p-4 rounded-2xl bg-fill text-ink outline-none resize-none"/>
-            <Button onClick={go} busy={busy} disabled={!prompt.trim()} className="w-full mt-3"><LuRefreshCw size={17}/>다시 고르기</Button>
+            <Button onClick={go} busy={busy} disabled={!prompt.trim() && !!book.prompt} className="w-full mt-3"><LuRefreshCw size={17}/>다시 고르기</Button>
             <p className="mt-3 text-center text-[12px] text-ink4"><Link href="/photos">사진 보기</Link></p>
         </Sheet>
     );

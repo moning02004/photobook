@@ -55,8 +55,11 @@ def run_book(book_id: int) -> None:
     try:
         Book.objects.filter(id=book_id).update(status=Book.RUNNING, progress="부탁 읽는 중", error="", started_at=timezone.now())
         source_ids = list(book.sources.values_list("id", flat=True))
-        if not book.criteria:
-            book.criteria = curate.parse_prompt(book.prompt)
+        if not book.criteria.get("title"):  # 아직 안 읽은 부탁 (화면에서 고른 기간만 들어 있을 수 있다)
+            period = book.criteria.get("period")
+            book.criteria = curate.parse_prompt(book.prompt, period=period)
+            if period:
+                book.criteria["period"] = period
             Book.objects.filter(id=book_id).update(criteria=book.criteria, title=book.criteria["title"])
         progress("새 사진 확인 중")
         for sid in source_ids or Source.objects.filter(group_id=book.group_id).exclude(kind=Source.UPLOAD) \

@@ -19,7 +19,7 @@ export type EditParams = {
 export type Photo = {
     id: number; filename: string; taken_at: string; width: number; height: number; url: string; thumb_url: string
     edited: boolean; source_id: number; ai_score: number | null; ai_caption: string; people: string[]
-    reason?: string; is_cover?: boolean; edit?: EditParams | null
+    reason?: string; is_cover?: boolean; edit?: EditParams | null; deletable?: boolean
 }
 
 export type SourceKind = "share" | "album" | "library" | "upload"
