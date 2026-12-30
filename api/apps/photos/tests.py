@@ -446,11 +446,12 @@ class FlowTest(Base):
     def test_slow_batch_is_skipped_and_tokens_capped(self):
         from apps import ai as ai_mod
         self.add_share()  # 5장 → 묶음 3개
-        seen_kw, stuck = [], {"left": 1}
+        seen_kw, photo_kw, stuck = [], [], {"left": 1}
 
         def fake_chat(system, content, **kw):
             seen_kw.append(kw)
             if isinstance(content, list):
+                photo_kw.append(kw)
                 n = sum(1 for c in content if c["type"] == "image_url")
                 if stuck["left"] and n == 2 and len([k for k in seen_kw if k.get("timeout")]) == 2:
                     stuck["left"] = 0
@@ -466,7 +467,7 @@ class FlowTest(Base):
         self.assertEqual(book.status, Book.DONE, book.error)  # 한 묶음이 막혀도 나머지로 끝난다
         self.assertEqual(Photo.objects.filter(ai_score__isnull=True).count(), 2)  # 건너뛴 묶음만 점수 없음
         self.assertTrue(all(k.get("max_tokens") for k in seen_kw))  # 모든 부름에 답 길이 상한
-        self.assertTrue(all(k.get("timeout") for k in seen_kw if k.get("max_tokens", 0) <= 280))
+        self.assertTrue(all(k.get("timeout") for k in photo_kw))  # 사진 묶음은 기다림 상한도
 
     def test_cut_off_job_is_reported(self):
         self.add_share()
@@ -488,6 +489,15 @@ class FlowTest(Base):
         self.assertEqual(r.status_code, 202)
         cut.refresh_from_db()
         self.assertNotEqual(cut.status, Book.FAILED)
+
+    def test_truncated_answer_is_salvaged(self):
+        from apps.ai import openai_compat
+        cut = '{"photos": [{"index": 1, "score": 7, "caption": "웃는 아이"}, {"index": 2, "score": 5, "caption": "공원"}, {"index": 3, "sco'
+        self.assertEqual([r["index"] for r in openai_compat.salvage(cut)["photos"]], [1, 2])
+        cut = '<think>사진을 보면</think>{"summary": "가을 \\"한\\" 달", "picks": [{"id": 4, "reason": "밝음"}, {"id": 9, "rea'
+        data = openai_compat.salvage(cut)
+        self.assertEqual((data["summary"], [r["id"] for r in data["picks"]]), ('가을 "한" 달', [4]))
+        self.assertIsNone(openai_compat.salvage("모르겠어요"))
 
     def test_pool_size_scales_with_count(self):
         self.assertEqual(curate.pool_size(24), 72)

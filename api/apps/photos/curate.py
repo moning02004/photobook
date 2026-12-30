@@ -120,7 +120,7 @@ def parse_prompt(prompt: str, today: date | None = None, period: dict | None = N
     llm: dict = {}
     if ai.enabled() and prompt.strip():
         try:
-            llm = ai.chat_json(PARSE_SYSTEM.format(today=today.isoformat()), prompt, max_tokens=300)
+            llm = ai.chat_json(PARSE_SYSTEM.format(today=today.isoformat()), prompt, max_tokens=1500)
         except ai.AIError as e:
             log.info("프롬프트 읽기 AI 실패: %s", e)
 
@@ -244,8 +244,9 @@ def _ask_scores(photos: list[Photo]) -> tuple[list[tuple[Photo, str]], dict]:
         return [], {}
     content = [{"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b}"}} for _, b in batch]
     content.append({"type": "text", "text": f"사진 {len(batch)}장에 점수를 매겨 줘."})
-    # 답 길이·기다릴 시간에 상한: 모델이 JSON 을 못 끝내고 계속 쓰면 그 묶음만 건너뛴다
-    return batch, ai.chat_json(SCORE_SYSTEM.format(n=len(batch)), content, max_tokens=120 + 80 * len(batch),
+    # 답 길이·기다릴 시간에 상한: 모델이 JSON 을 못 끝내고 계속 쓰면 그 묶음만 건너뛴다.
+    # 한국어 설명은 토큰을 많이 쓰고 생각하는 모델은 생각한 글도 여기에 들어가니 넉넉히
+    return batch, ai.chat_json(SCORE_SYSTEM.format(n=len(batch)), content, max_tokens=1500 + 250 * len(batch),
                                timeout=settings.AI_BATCH_TIMEOUT_SECONDS)
 
 
@@ -340,7 +341,7 @@ def pick(pool: list[Photo], criteria: dict) -> tuple[list[tuple[Photo, str]], st
                  f"{p.ai_caption or p.filename}{' | 인물: ' + ', '.join(p.people) if p.people else ''}" for p in shortlist]
         try:
             data = ai.chat_json(PICK_SYSTEM.format(count=count, theme=criteria.get("theme") or "그 기간의 베스트"),
-                                "번호 | 찍은 때 | 점수 | 설명\n" + "\n".join(lines), max_tokens=300 + 60 * count)
+                                "번호 | 찍은 때 | 점수 | 설명\n" + "\n".join(lines), max_tokens=2000 + 150 * count)
             by_id = {p.id: p for p in shortlist}
             chosen, seen = [], set()
             for row in data.get("picks") or []:

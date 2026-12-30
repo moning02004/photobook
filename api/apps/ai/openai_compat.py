@@ -3,6 +3,7 @@
 .env: OPENAI_COMPAT_BASE_URL=http://<맥 주소>:11434/v1 · OPENAI_COMPAT_MODEL=gemma4 · OPENAI_COMPAT_API_KEY(Ollama 는 비움)
 """
 import json
+import logging
 import re
 
 import requests
@@ -10,6 +11,7 @@ from django.conf import settings
 
 from apps.ai.errors import AIError
 
+log = logging.getLogger(__name__)
 _http = requests.Session()  # 같은 서버에 여러 번 부르니 연결을 다시 쓴다
 
 
@@ -33,20 +35,44 @@ def chat_json(system: str, user_content, *, max_tokens: int | None = None, timeo
     try:
         r = _http.post(f"{base}/chat/completions", json=body, headers=_headers(), timeout=timeout or settings.AI_TIMEOUT_SECONDS)
         r.raise_for_status()
-        text = r.json()["choices"][0]["message"]["content"] or ""
+        choice = r.json()["choices"][0]
+        text = choice["message"]["content"] or ""
+        cut = choice.get("finish_reason") == "length"
     except requests.Timeout:
         raise AIError("로컬 AI 가 너무 오래 걸려요. 잠시 뒤에 다시 해 주세요.") from None
     except (requests.RequestException, KeyError, IndexError, ValueError):
         raise AIError("로컬 AI 서버에 연결하지 못했어요.") from None
-    text = re.sub(r"<think>.*?</think>", "", text, flags=re.S)
+    text = re.sub(r"<think>.*?(</think>|$)", "", text, flags=re.S)
     m = re.search(r"\{.*\}", text, re.S)
     try:
         data = json.loads(m.group(0) if m else text)
     except ValueError:
-        raise AIError("AI 답을 읽지 못했어요. 다시 해 주세요.") from None
+        data = salvage(text)
+        if data is None:
+            log.warning("AI 답을 읽지 못함 (%s, %d자): %r", "길이 제한에 잘림" if cut else "JSON 아님", len(text), text[:300])
+            raise AIError("AI 답을 읽지 못했어요. 다시 해 주세요.") from None
+        log.info("잘린 AI 답에서 %d개를 살렸어요", len(next(iter(data.values()))))
     if not isinstance(data, dict):
         raise AIError("AI 답을 읽지 못했어요. 다시 해 주세요.")
     return data
+
+
+def salvage(text: str) -> dict | None:
+    """끝이 잘린 JSON 에서 다 쓴 항목만 건진다: {"photos":[{…},{…},{…  → 앞의 두 개"""
+    items = []
+    for raw in re.findall(r"\{[^{}]*\}", text):
+        try:
+            obj = json.loads(raw)
+        except ValueError:
+            continue
+        if isinstance(obj, dict):
+            items.append(obj)
+    if any("index" in o for o in items):
+        return {"photos": [o for o in items if "index" in o]}
+    if any("id" in o for o in items):
+        summary = re.search(r'"summary"\s*:\s*"((?:[^"\\]|\\.)*)"', text)
+        return {"summary": json.loads(f'"{summary.group(1)}"') if summary else "", "picks": [o for o in items if "id" in o]}
+    return None
 
 
 def check() -> str:
