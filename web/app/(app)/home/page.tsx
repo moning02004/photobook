@@ -81,13 +81,15 @@ export default function HomePage() {
                     <label htmlFor="prompt" className="block text-[13px] font-bold text-ink3 mb-2 px-1">
                         <LuSparkles className="inline -mt-0.5 mr-1 text-accent-text" size={14}/>어떤 포토북을 만들까요?
                     </label>
-                    <div className="flex gap-2">
+                    {/* 보내기 버튼을 입력칸 안에 (좁은 화면에서 입력칸이 버튼을 밀어 찌그러뜨리지 않게) */}
+                    <div className="flex items-center gap-1 h-14 pl-4 pr-1.5 rounded-full bg-surface border border-line focus-within:border-accent">
                         <input id="prompt" value={prompt} onChange={(e) => setPrompt(e.target.value)} maxLength={300}
-                               placeholder="예: 2026년 10월 베스트 뽑아줘" disabled={noSources}
-                               className="flex-1 h-13 px-4 rounded-2xl bg-surface border border-line text-ink placeholder:text-ink4 outline-none focus:border-accent"/>
+                               placeholder="예: 2026년 10월 베스트 뽑아줘" disabled={noSources} enterKeyHint="send"
+                               className="flex-1 min-w-0 h-full bg-transparent text-[16px] text-ink placeholder:text-ink4 outline-none"/>
                         <button type="submit" aria-label="만들기" disabled={busy || !prompt.trim()}
-                                className="w-13 h-13 rounded-2xl bg-accent text-on-accent flex items-center justify-center cursor-pointer disabled:opacity-40">
-                            <LuArrowUp size={22}/>
+                                className="shrink-0 w-11 h-11 rounded-full bg-accent text-on-accent flex items-center justify-center cursor-pointer
+                                           transition-opacity disabled:opacity-35 active:scale-95">
+                            <LuArrowUp size={20}/>
                         </button>
                     </div>
                     <div className="mt-2 flex gap-1.5 overflow-x-auto no-scrollbar -mx-5 px-5">
