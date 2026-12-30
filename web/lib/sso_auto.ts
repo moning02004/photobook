@@ -1,0 +1,40 @@
+import {API} from "@/lib/api";
+
+// 투게더 '연결 앱'(웹뷰 UA 에 TogetherApp/…) 이나 술고래 앱 안에서 로그인 전이면 통합 로그인을 바로 시작한다 (먹보기와 같음).
+// 투게더가 같은 IdP(Authentik·Keycloak)로 로그인해 두었으면 비밀번호 없이 IdP 를 지나 홈으로 들어온다.
+// - 실패해서 돌아왔으면(?sso_error=…) 다시 시작하지 않는다 (무한 반복 막기)
+// - 직접 로그아웃했으면 다음에 손으로 로그인할 때까지 자동으로 하지 않는다
+const AUTO_OFF_KEY = "ssoAutoOff";
+
+export const inTogetherApp = () => typeof navigator !== "undefined" && /\bTogetherApp\//.test(navigator.userAgent);
+
+export const pauseSsoAuto = () => {
+    try { localStorage.setItem(AUTO_OFF_KEY, "1"); } catch { /* 저장소를 못 써도 괜찮다 */ }
+};
+
+export const resumeSsoAuto = () => {
+    try { localStorage.removeItem(AUTO_OFF_KEY); } catch { /* 저장소를 못 써도 괜찮다 */ }
+};
+
+export type SsoConfig = {enabled: boolean; label: string | null};
+
+export const ssoConfig = (): Promise<SsoConfig> =>
+    fetch(`${API}/auth/oidc/config`).then((r) => (r.ok ? r.json() : {enabled: false, label: null}))
+        .catch(() => ({enabled: false, label: null}));
+
+export const startSso = (next = "/home") => {
+    resumeSsoAuto();
+    window.location.assign(`${API}/auth/oidc/start?next=${encodeURIComponent(next)}`);
+};
+
+/** 시작했으면 true (페이지가 IdP 로 넘어가는 중) */
+export const startSsoAutomatically = async (next = "/home"): Promise<boolean> => {
+    if (!inTogetherApp() || window.location.search.includes("sso_error=")) return false;
+    try {
+        if (localStorage.getItem(AUTO_OFF_KEY)) return false;
+    } catch { return false; }
+    const config = await ssoConfig();
+    if (!config.enabled) return false;
+    window.location.replace(`${API}/auth/oidc/start?next=${encodeURIComponent(next)}`);
+    return true;
+};

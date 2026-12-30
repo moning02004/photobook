@@ -1,0 +1,118 @@
+# 서버 릴리스: main 에 푸시하면 API·웹 이미지를 빌드해 GHCR 에 올리고, 다 올라간 뒤에 태그와 GitHub Release 를 만든다.
+# Release(태그)가 있으면 그 태그의 이미지는 언제든 바로 배포할 수 있다.
+#
+#  - 태그: v{한국 날짜}-{번호}. 예) v2026.12.27-1, v2026.12.27-2, v2026.12.28-3
+#    번호는 날짜와 상관없이 기존 v…-N 태그 중 가장 큰 번호 + 1 이라 하나씩 계속 올라간다.
+#    (안드로이드 앱 릴리스 app-v… 태그는 세지 않는다)
+#  - 이미지: ghcr.io/<owner>/photobook-api:<태그>, photobook-web:<태그> (와 latest)
+#  - app/ (안드로이드 앱)과 문서만 바뀐 푸시는 건너뛴다. Actions 화면에서 손으로도 돌릴 수 있다.
+#  - 웹 이미지에는 주소·비밀값이 들어가지 않는다. 필요한 값은 모두 실행할 때 환경 변수로 준다.
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "app/**"
+      - ".github/workflows/android.yaml"
+      - "**/*.md"
+  workflow_dispatch:
+
+permissions:
+  contents: write   # 태그·Release 만들기
+  packages: write   # GHCR 에 이미지 올리기
+
+# 두 푸시가 겹쳐도 번호가 같아지지 않게 하나씩 돈다
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # 태그를 다 받아 다음 번호를 센다
+
+      - name: 태그 정하기 (v날짜-번호)
+        id: version
+        run: |
+          git fetch --tags --force --quiet
+          last=$(git tag --list 'v*' | sed -n -E 's/^v[0-9]{4}\.[0-9]{2}\.[0-9]{2}-([0-9]+)$/\1/p' | sort -n | tail -n 1)
+          next=$(( ${last:-0} + 1 ))
+          day=$(TZ=Asia/Seoul date +%Y.%m.%d)
+          tag="v${day}-${next}"
+          if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+            echo "::error::태그 $tag 가 이미 있어요"; exit 1
+          fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "released_at=$(TZ=Asia/Seoul date +%Y-%m-%dT%H:%M:%S%z)" >> "$GITHUB_OUTPUT"
+          echo "owner=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
+          echo "### $tag" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+
+      - name: GHCR 로그인
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: API 이미지
+        uses: docker/build-push-action@v6
+        with:
+          context: ./api
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ steps.version.outputs.owner }}/photobook-api:${{ steps.version.outputs.tag }}
+            ${{ env.REGISTRY }}/${{ steps.version.outputs.owner }}/photobook-api:latest
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.version=${{ steps.version.outputs.tag }}
+          build-args: |
+            APP_VERSION=${{ steps.version.outputs.tag }}
+            APP_RELEASED_AT=${{ steps.version.outputs.released_at }}
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,scope=api,mode=max
+
+      - name: 웹 이미지
+        uses: docker/build-push-action@v6
+        with:
+          context: ./web
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ steps.version.outputs.owner }}/photobook-web:${{ steps.version.outputs.tag }}
+            ${{ env.REGISTRY }}/${{ steps.version.outputs.owner }}/photobook-web:latest
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.version=${{ steps.version.outputs.tag }}
+          build-args: |
+            APP_VERSION=${{ steps.version.outputs.tag }}
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,scope=web,mode=max
+
+      # 이미지가 다 올라간 뒤에 태그를 만든다. 중간에 실패하면 태그도 Release 도 생기지 않는다.
+      - name: 태그·Release 만들기
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: 술고래 ${{ steps.version.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          generate_release_notes: true
+          make_latest: true
+          body: |
+            ```
+            ghcr.io/${{ steps.version.outputs.owner }}/photobook-api:${{ steps.version.outputs.tag }}
+            ghcr.io/${{ steps.version.outputs.owner }}/photobook-web:${{ steps.version.outputs.tag }}
+            ```
+            - docker compose: `.env` 의 `PHOTOBOOK_TAG=${{ steps.version.outputs.tag }}` 로 바꾸고 `docker compose up -d`
+            - 쿠버네티스: `PHOTOBOOK_TAG=${{ steps.version.outputs.tag }} ./k8s/deploy.sh`

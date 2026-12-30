@@ -1,0 +1,35 @@
+# traefik Ingress (k3s 기본). 앞단 nginx 가 https 를 맡고 traefik(80)으로 넘긴다.
+#   바깥 nginx ─https─▶ nginx ─http─▶ traefik ─▶ /api → photobook-api, 나머지 → photobook-web
+# 한 호스트에서 /api 는 API, 나머지는 웹 (API 의 모든 주소가 /api/ 아래에 있다).
+#
+# 앞단 nginx 에서 챙길 것:
+#   client_max_body_size 30m;            # 사진 올리기
+#   proxy_read_timeout 120s;
+#   proxy_set_header Host $host;
+#   proxy_set_header X-Forwarded-Proto $scheme;
+#   proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+# traefik 은 기본으로 바깥에서 온 X-Forwarded-* 를 믿지 않으므로 nginx 주소를 믿게 한다 (k3s):
+#   traefik-config.yaml 참고 (HelmChartConfig, forwardedHeaders.trustedIPs)
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: photobook
+  namespace: photobook
+  labels:
+    app.kubernetes.io/part-of: photobook
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: web
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: photobook.example.com
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service: {name: photobook-api, port: {name: http}}
+          - path: /
+            pathType: Prefix
+            backend:
+              service: {name: photobook-web, port: {name: http}}

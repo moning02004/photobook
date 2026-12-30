@@ -1,0 +1,48 @@
+{
+  "expo": {
+    "name": "술고래",
+    "slug": "photobook",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "scheme": "photobook",
+    "userInterfaceStyle": "automatic",
+    "backgroundColor": "#0A0E1C",
+    "ios": {
+      "bundleIdentifier": "app.photobook",
+      "supportsTablet": false
+    },
+    "android": {
+      "package": "app.photobook",
+      "adaptiveIcon": {
+        "backgroundColor": "#2A1638",
+        "foregroundImage": "./assets/icon-foreground.png",
+        "monochromeImage": "./assets/icon-monochrome.png"
+      },
+      "permissions": [
+        "android.permission.REQUEST_INSTALL_PACKAGES",
+        "android.permission.CAMERA"
+      ],
+      "predictiveBackGestureEnabled": false
+    },
+    "plugins": [
+      "expo-secure-store",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#0A0E1C",
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 140
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "usesCleartextTraffic": true
+          }
+        }
+      ]
+    ]
+  }
+}

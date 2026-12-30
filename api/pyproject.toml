@@ -1,0 +1,11 @@
+[tool.ruff]
+target-version = "py313"
+line-length = 120
+extend-exclude = [".venv", "venv", "*/migrations/*"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["E501"]
+
+[tool.ruff.lint.per-file-ignores]
+"photobook_api/settings/*.py" = ["F403", "F405"]

@@ -1,0 +1,171 @@
+@import "tailwindcss";
+
+/* 술고래 색: 깊은 남색에서 버건디로 번지는 바 조명.
+   라이트(기본) — 밝은 크림 바탕 위에 남색 글자, 버건디 버튼. 요약 카드·하단 메뉴처럼 눈에 띄는 곳은 늘 어두운 바 조명(.night).
+   다크 — 화면 전체가 어두운 바.
+   html[data-theme] 은 lib/theme.ts 와 layout.tsx 의 첫 스크립트가 정한다.
+   화면에서는 색 값을 직접 쓰지 않고 아래 이름(bg-surface, text-ink …)만 쓴다. */
+:root {
+  color-scheme: light;
+
+  /* 화면 아래 시스템 바 높이. 브라우저는 env(), 술고래 앱은 웹뷰를 끝까지 그리고 --app-safe-bottom 을 넣어 준다 */
+  --safe-bottom: max(env(safe-area-inset-bottom), var(--app-safe-bottom, 0px));
+  --safe-top: env(safe-area-inset-top, 0px);
+
+  --bg: #F3EEE7;            /* 화면 바탕: 따뜻한 크림 (바 테이블 위 냅킨) */
+  --surface: #FFFDFA;       /* 카드 */
+  --surface-2: #F8F3EC;     /* 카드 안 칸 */
+  --fill: #ECE5DB;          /* 입력칸·칩 */
+  --fill-hover: #E3DACD;
+  --line: #E3E2E0;          /* 옅은 회색 선 — 섹션은 상자가 아니라 배경 띠 + 이 선으로 나눈다 */
+  --line-strong: #CCCAC6;
+
+  --ink: #141A33;           /* 남색 잉크 */
+  --ink2: #383E5C;
+  --ink3: #67667E;
+  --ink4: #9895A6;
+
+  --accent: #8E1F3A;        /* 버건디 — 기록하기 같은 꽉 찬 버튼 */
+  --accent-hover: #7A1931;
+  --on-accent: #FFF2F4;
+  --accent-text: #8E1F3A;
+  --accent-soft: #F4E0E5;
+
+  --gold: #8F620E;          /* 호박색(위스키) — 가격·강조 숫자 */
+  --gold-soft: #F5EAD2;
+
+  --good: #1E7550;
+  --good-soft: #DCF0E5;
+  --ok: #82640C;
+  --ok-soft: #F4EBCD;
+  --bad: #B0233A;
+  --bad-soft: #F7DFE3;
+
+  --danger: #C42F38;
+
+  --shadow-ink: 20, 26, 51; /* 그림자 색 (rgb) */
+  --mood-wine: 0.16;        /* 위쪽 조명 세기 */
+  --mood-navy: 0.14;
+}
+
+/* 어두운 바 조명: 다크 테마 전체, 그리고 라이트에서도 늘 어두운 곳 (.night, 요약 카드) */
+:root[data-theme="dark"], .night, .hero-card {
+  color-scheme: dark;
+
+  --bg: #0A0E1C;            /* 밤 남색 */
+  --surface: #121935;
+  --surface-2: #19203F;
+  --fill: #1E2647;
+  --fill-hover: #28305A;
+  --line: #252E52;
+  --line-strong: #37416D;
+
+  --ink: #F4EDE6;           /* 따뜻한 흰색 (촛불 아래 종이) */
+  --ink2: #CBC3D2;
+  --ink3: #9A92AE;
+  --ink4: #6C6688;
+
+  --accent: #8E1F3A;
+  --accent-hover: #A8284A;
+  --on-accent: #FFF2F4;
+  --accent-text: #F08DA4;   /* 어두운 바탕 위 버건디 글자 */
+  --accent-soft: #351427;
+
+  --gold: #D9AE62;
+  --gold-soft: #33280F;
+
+  --good: #7ED8AE;
+  --good-soft: #10332A;
+  --ok: #E7C66E;
+  --ok-soft: #352D12;
+  --bad: #F2828C;
+  --bad-soft: #3B1823;
+
+  --danger: #E5484D;
+
+  --shadow-ink: 0, 0, 0;
+  --mood-wine: 0.45;
+  --mood-navy: 0.45;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-fill: var(--fill);
+  --color-fill-hover: var(--fill-hover);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-ink2: var(--ink2);
+  --color-ink3: var(--ink3);
+  --color-ink4: var(--ink4);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-on-accent: var(--on-accent);
+  --color-accent-text: var(--accent-text);
+  --color-accent-soft: var(--accent-soft);
+  --color-gold: var(--gold);
+  --color-gold-soft: var(--gold-soft);
+  --color-good: var(--good);
+  --color-good-soft: var(--good-soft);
+  --color-ok: var(--ok);
+  --color-ok-soft: var(--ok-soft);
+  --color-bad: var(--bad);
+  --color-bad-soft: var(--bad-soft);
+  --color-danger: var(--danger);
+  --font-sans: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+}
+
+html, body {
+  background: var(--bg);
+  color: var(--ink);
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* 남색 → 버건디 조명. 화면 위쪽에만 은은하게 */
+.mood {
+  background:
+    radial-gradient(120% 70% at 85% -10%, rgba(142, 31, 58, var(--mood-wine)) 0%, rgba(142, 31, 58, 0) 60%),
+    radial-gradient(90% 60% at 0% 0%, rgba(40, 52, 120, var(--mood-navy)) 0%, rgba(40, 52, 120, 0) 65%),
+    var(--bg);
+}
+
+.hero-card {
+  background: linear-gradient(140deg, #1A2350 0%, #2A1638 55%, #4A1328 100%);
+  color: var(--ink);
+}
+
+/* 라이트의 하단 메뉴: 바 조명 색 그대로, 조금 비치게 */
+/* 위 머리줄: 화면에 고정된 배경(.mood)이 그대로 비친다. 아래로 지나가는 본문만 흐리게 */
+.top-bar {
+  background: color-mix(in srgb, var(--bg) 30%, transparent);
+  -webkit-backdrop-filter: blur(22px) saturate(1.2);
+  backdrop-filter: blur(22px) saturate(1.2);
+}
+
+.night-bar { background: #0E1328; }
+
+input, select, textarea { font-size: 16px; } /* iOS 확대 막기 */
+
+:root[data-theme="dark"] input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(0.8); }
+
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { scrollbar-width: none; }
+
+@keyframes pour {
+  0% { transform: translateY(100%); }
+  100% { transform: translateY(0%); }
+}
+@keyframes shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+.shimmer {
+  background: linear-gradient(90deg, var(--fill) 0%, var(--fill-hover) 50%, var(--fill) 100%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+
+/* 앱 웹뷰 안 (lib/theme_boot.ts): 앱이 이미 상태바 아래에 웹뷰를 두니 위 안전 영역은 0 */
+html[data-host="app"] { --safe-top: 0px; }

@@ -1,0 +1,6 @@
+# 호스트에서 만든 빌드 결과·의존성은 넣지 않는다
+node_modules
+.next
+.env*
+npm-debug.log*
+*.tsbuildinfo

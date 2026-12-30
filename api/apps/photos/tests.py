@@ -1,0 +1,361 @@
+import io
+import shutil
+import tempfile
+import zipfile
+from datetime import UTC, date, datetime, timedelta
+from unittest import mock
+
+from django.contrib.auth.models import User
+from django.db import connection
+from django.test import TestCase, override_settings
+from django.test.utils import CaptureQueriesContext
+from PIL import Image
+from rest_framework.test import APIClient
+
+from apps.files import images, storage
+from apps.groups.models import Group, Membership
+from apps.photos import crypto, curate, jobs, sync
+from apps.photos.models import Book, BookItem, Export, Photo, Source
+from apps.synology.client import Client, Item, SynologyError, parse_share_link
+from apps.synology.models import NasConnection
+
+TMP = tempfile.mkdtemp()
+
+
+def jpeg(color=(200, 80, 40), size=(640, 480), noise=False) -> bytes:
+    img = Image.new("RGB", size, color)
+    if noise:  # 선명한 가장자리
+        for x in range(0, size[0], 8):
+            for y in range(size[1]):
+                img.putpixel((x, y), (255, 255, 255))
+    out = io.BytesIO()
+    img.save(out, "JPEG")
+    return out.getvalue()
+
+
+def run_now(fn, *args):  # 뒤에서 돌리던 일을 테스트에서는 바로
+    fn(*args)
+
+
+class FakeClient:
+    """NAS 대신: 사진 n장 (하루에 한 장씩, 2026-10-01 부터)"""
+
+    def __init__(self, n=5):
+        self.items = [Item(id=100 + i, filename=f"IMG_{i}.jpg", taken_at=datetime(2026, 10, 1 + i, 3, tzinfo=UTC),
+                           width=640, height=480, cache_key=f"ck{i}", type="photo", filesize=1000, exif={}, tags=[],
+                           people=[]) for i in range(n)]
+        self.albums_made, self.uploads = [], []
+        self.sid = "sid"
+
+    def iter_items(self, album_id=None, since=None, **kw):
+        return [it for it in sorted(self.items, key=lambda i: i.taken_at, reverse=True)
+                if not since or it.taken_at >= since]
+
+    def thumbnail(self, item_id, cache_key, size="xl"):
+        i = item_id - 100
+        return jpeg((40 * i % 255, 100, 200 - 30 * i % 200), noise=i % 2 == 0)
+
+    def download(self, item_id):
+        r = mock.Mock()
+        r.content = jpeg()
+        return r
+
+    def create_album(self, name, ids):
+        self.albums_made.append((name, ids))
+        return 77
+
+    def create_folder(self, parent, name):
+        return f"{parent}/{name}"
+
+    def upload(self, folder, filename, data, content_type="application/octet-stream"):
+        self.uploads.append((folder, filename))
+
+    def check(self):
+        return {"ok": True}
+
+
+@override_settings(STORAGE_BACKEND="local", LOCAL_STORAGE_ROOT=TMP, AI_PROVIDER="none")
+class Base(TestCase):
+    @classmethod
+    def tearDownClass(cls):
+        super().tearDownClass()
+        shutil.rmtree(TMP, ignore_errors=True)
+
+    def setUp(self):
+        self.user = User.objects.create_user("mom", password="pw-123456!")
+        self.other = User.objects.create_user("stranger", password="pw-123456!")
+        self.group = Group.objects.create(name="우리집", created_by=self.user)
+        Membership.objects.create(group=self.group, user=self.user, role=Membership.OWNER)
+        self.api = APIClient()
+        self.api.force_authenticate(self.user)
+        self.fake = FakeClient()
+        patches = [mock.patch.object(jobs, "submit", side_effect=run_now),
+                   mock.patch.object(sync, "client_for", return_value=self.fake),
+                   mock.patch.object(NasConnection, "client", return_value=self.fake)]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+
+    def add_share(self) -> Source:
+        r = self.api.post(f"/api/groups/{self.group.id}/sources", {
+            "kind": "share", "link": "https://nas.example.com:5001/mo/sharing/AbCdEf123"}, format="json")
+        self.assertEqual(r.status_code, 201, r.content)
+        return Source.objects.get(id=r.json()["id"])
+
+
+class CryptoTest(TestCase):
+    def test_round_trip_and_stored_encrypted(self):
+        g = Group.objects.create(name="g")
+        nas = NasConnection.objects.create(group=g, base_url="https://nas", account="a", password="s3cret!")
+        with connection.cursor() as c:
+            c.execute("select password from synology_nasconnection where id=%s", [nas.id])
+            raw = c.fetchone()[0]
+        self.assertTrue(raw.startswith("enc1:"))
+        self.assertNotIn("s3cret", raw)
+        self.assertEqual(NasConnection.objects.get(id=nas.id).password, "s3cret!")
+
+    def test_key_rotation_reads_old_values(self):
+        from cryptography.fernet import Fernet
+        old, new = Fernet.generate_key().decode(), Fernet.generate_key().decode()
+        with override_settings(FIELD_ENCRYPTION_KEYS=[old]):
+            crypto._fernet.cache_clear()
+            token = crypto.encrypt("x")
+        with override_settings(FIELD_ENCRYPTION_KEYS=[new, old]):
+            crypto._fernet.cache_clear()
+            self.assertEqual(crypto.decrypt(token), "x")
+            rotated = crypto.rotate(token)
+        with override_settings(FIELD_ENCRYPTION_KEYS=[new]):
+            crypto._fernet.cache_clear()
+            self.assertEqual(crypto.decrypt(rotated), "x")
+        crypto._fernet.cache_clear()
+
+
+class ParseTest(TestCase):
+    today = date(2026, 12, 30)
+
+    def test_rules(self):
+        r = curate.parse_rules("2026년 10월 베스트 뽑아줘", self.today)
+        self.assertEqual((r["start"], r["end"]), (date(2026, 10, 1), date(2026, 10, 31)))
+        r = curate.parse_rules("작년 여름 바다 사진 30장", self.today)
+        self.assertEqual((r["start"], r["end"], r["count"]), (date(2025, 6, 1), date(2025, 8, 31), 30))
+        r = curate.parse_rules("지난주 베스트", self.today)
+        self.assertEqual((r["start"], r["end"]), (date(2026, 12, 21), date(2026, 12, 27)))
+        r = curate.parse_rules("12월 24일~25일 크리스마스", self.today)
+        self.assertEqual((r["start"], r["end"]), (date(2026, 12, 24), date(2026, 12, 25)))
+        r = curate.parse_rules("올해 겨울", self.today)
+        self.assertEqual((r["start"], r["end"]), (date(2026, 12, 1), date(2027, 2, 28)))
+
+    @override_settings(AI_PROVIDER="none")
+    def test_without_ai_defaults(self):
+        c = curate.parse_prompt("2026년 10월 베스트 뽑아줘", self.today)
+        self.assertEqual(c["title"], "2026년 10월 베스트")
+        self.assertEqual(c["count"], curate.DEFAULT_COUNT)
+        c = curate.parse_prompt("좋은 사진", self.today)
+        self.assertEqual(c["end"], "2026-12-30")
+
+    @override_settings(AI_PROVIDER="openai_compat", OPENAI_COMPAT_BASE_URL="http://x", OPENAI_COMPAT_MODEL="gemma4")
+    def test_ai_adds_theme_but_rules_win_dates(self):
+        with mock.patch("apps.ai.openai_compat.chat_json", return_value={
+                "start": "2026-01-01", "end": "2026-01-31", "count": 5, "theme": "아이가 웃는 사진", "title": "웃음"}):
+            c = curate.parse_prompt("10월 아이 웃는 사진 12장", self.today)
+        self.assertEqual((c["start"], c["end"], c["count"], c["theme"]), ("2026-10-01", "2026-10-31", 12, "아이가 웃는 사진"))
+
+
+class ImageTest(TestCase):
+    def test_sharpness_and_dhash(self):
+        flat = images.process(jpeg())
+        sharp = images.process(jpeg(noise=True))
+        self.assertGreater(sharp.sharpness, flat.sharpness)
+        self.assertEqual(len(flat.dhash), 16)
+        self.assertEqual(images.hamming(flat.dhash, images.process(jpeg()).dhash), 0)
+
+    def test_prefilter_drops_burst_duplicates(self):
+        t = datetime(2026, 10, 1, tzinfo=UTC)
+        burst = [Photo(id=i, taken_at=t + timedelta(seconds=i), dhash="ffff0000ffff0000", sharpness=10 + i) for i in range(5)]
+        other = Photo(id=9, taken_at=t + timedelta(hours=2), dhash="0000ffff0000ffff", sharpness=5)
+        kept = curate.prefilter(burst + [other], 100)
+        self.assertEqual([p.id for p in kept], [4, 9])  # 연속 촬영은 가장 선명한 것 하나만
+
+
+class ShareLinkTest(TestCase):
+    def test_parse(self):
+        self.assertEqual(parse_share_link("https://nas.example.com:5001/mo/sharing/AbC_12"),
+                         ("https://nas.example.com:5001", "AbC_12"))
+        self.assertEqual(parse_share_link("https://home.example.com/photo/mo/sharing/Zz9"), ("https://home.example.com", "Zz9"))
+        with self.assertRaises(SynologyError):
+            parse_share_link("https://example.com/album/1")
+
+    def test_client_relogins_once_on_expired_session(self):
+        c = Client("https://nas", "a", "p", sid="old")
+        c._versions = {}
+        replies = [{"success": False, "error": {"code": 119}}, {"success": True, "data": {"sid": "new"}},
+                   {"success": True, "data": {"list": []}}]
+        resp = [mock.Mock(json=mock.Mock(return_value=r), status_code=200) for r in replies]
+        with mock.patch.object(c.http, "get", side_effect=[resp[0], resp[2]]), \
+                mock.patch.object(c.http, "post", side_effect=[resp[1]]):
+            self.assertEqual(c.list_items(), [])
+        self.assertEqual(c.sid, "new")
+
+
+class FlowTest(Base):
+    def test_share_sync_book_and_zip(self):
+        src = self.add_share()
+        self.assertEqual(Photo.objects.filter(source=src).count(), 5)
+        self.assertTrue(all(p.key and p.dhash for p in Photo.objects.all()))
+        # 공유 링크는 DB 에 암호화돼 있고, 응답에는 호스트만
+        with connection.cursor() as c:
+            c.execute("select link from photos_source where id=%s", [src.id])
+            self.assertNotIn("AbCdEf123", c.fetchone()[0])
+        self.assertEqual(self.api.get(f"/api/groups/{self.group.id}/sources").json()[0]["host"], "nas.example.com:5001")
+        # 같은 링크 두 번은 안 된다
+        r = self.api.post(f"/api/groups/{self.group.id}/sources", {
+            "kind": "share", "link": "https://nas.example.com:5001/mo/sharing/AbCdEf123"}, format="json")
+        self.assertEqual(r.status_code, 400)
+
+        home = self.api.get(f"/api/groups/{self.group.id}/home").json()
+        self.assertEqual(home["new_count"], 5)
+        self.api.post(f"/api/groups/{self.group.id}/home/seen")
+        self.assertEqual(self.api.get(f"/api/groups/{self.group.id}/home").json()["new_count"], 0)
+
+        r = self.api.post(f"/api/groups/{self.group.id}/books", {"prompt": "2026년 10월 베스트 3장 뽑아줘"}, format="json")
+        self.assertEqual(r.status_code, 201)
+        book = self.api.get(f"/api/books/{r.json()['id']}").json()
+        self.assertEqual(book["status"], "done", book)
+        self.assertEqual(book["title"], "2026년 10월 베스트")
+        self.assertEqual(len(book["items"]), 3)
+        self.assertEqual(sum(i["is_cover"] for i in book["items"]), 1)
+        times = [i["taken_at"] for i in book["items"]]
+        self.assertEqual(times, sorted(times))  # 찍은 순서대로
+
+        # 순서 바꾸고 하나 빼기
+        ids = [i["id"] for i in book["items"]]
+        r = self.api.put(f"/api/books/{book['id']}/items",
+                         {"items": [{"photo_id": ids[2]}, {"photo_id": ids[0]}], "cover_id": ids[0]}, format="json")
+        self.assertEqual([i["id"] for i in r.json()["items"]], [ids[2], ids[0]])
+
+        r = self.api.post(f"/api/books/{book['id']}/exports", {"kind": "zip"}, format="json")
+        ex = self.api.get(f"/api/exports/{r.json()['id']}").json()
+        self.assertEqual(ex["status"], "done", ex)
+        key = Export.objects.get(id=ex["id"]).result_key
+        with zipfile.ZipFile(io.BytesIO(storage.get_bytes(key))) as zf:
+            self.assertEqual(len(zf.namelist()), 2)
+        dl = self.api.get(ex["download_url"])
+        self.assertEqual(dl.status_code, 200)
+        self.assertIn("attachment", dl["Content-Disposition"])
+
+        # NAS 없이 NAS 로 내보내기는 안 된다
+        self.assertEqual(self.api.post(f"/api/books/{book['id']}/exports", {"kind": "album"}, format="json").status_code, 400)
+
+    def test_empty_period_fails_politely(self):
+        self.add_share()
+        r = self.api.post(f"/api/groups/{self.group.id}/books", {"prompt": "2020년 1월 베스트"}, format="json")
+        book = Book.objects.get(id=r.json()["id"])
+        self.assertEqual(book.status, Book.FAILED)
+        self.assertIn("사진이 없어요", book.error)
+
+    @override_settings(AI_PROVIDER="openai_compat", OPENAI_COMPAT_BASE_URL="http://x", OPENAI_COMPAT_MODEL="gemma4",
+                       AI_BATCH_SIZE=2)
+    def test_ai_scores_once_and_picks(self):
+        self.add_share()
+        calls = []
+
+        def fake_chat(system, content):
+            calls.append(system[:10])
+            if isinstance(content, list):
+                n = sum(1 for c in content if c["type"] == "image_url")
+                return {"photos": [{"index": i + 1, "score": 5 + i, "caption": f"장면 {i}"} for i in range(n)]}
+            if "후보" in system:
+                first = Photo.objects.order_by("-ai_score").first()
+                return {"summary": "가을 한 달", "picks": [{"id": first.id, "reason": "가장 밝은 웃음"}]}
+            return {"theme": "", "title": "10월"}
+
+        with mock.patch("apps.ai.openai_compat.chat_json", side_effect=fake_chat):
+            r = self.api.post(f"/api/groups/{self.group.id}/books", {"prompt": "2026년 10월 베스트 2장"}, format="json")
+            book = Book.objects.get(id=r.json()["id"])
+            self.assertEqual(book.status, Book.DONE, book.error)
+            self.assertEqual(book.summary, "가을 한 달")
+            self.assertEqual(book.items.count(), 2)
+            scored = len(calls)
+            self.api.post(f"/api/books/{book.id}/retry")
+            # 다시 해도 이미 읽은 조건·매긴 점수는 그대로 — 고르기 한 번만
+            self.assertEqual(len(calls) - scored, 1)
+        self.assertFalse(Photo.objects.filter(ai_score__isnull=True).exists())
+
+    def test_nas_connect_album_export_and_permissions(self):
+        r = self.api.put(f"/api/groups/{self.group.id}/nas", {
+            "base_url": "https://nas.example.com:5001/", "account": "photobook", "password": "pw"}, format="json")
+        self.assertEqual(r.status_code, 400)  # 실제 NAS 에 닿지 않음
+        with mock.patch("apps.synology.client.Client.check", return_value={}):
+            r = self.api.put(f"/api/groups/{self.group.id}/nas", {
+                "base_url": "https://nas.example.com:5001/", "account": "photobook", "password": "pw"}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        self.assertNotIn("password", r.json()["nas"])
+        lib = self.api.post(f"/api/groups/{self.group.id}/sources", {"kind": "library"}, format="json")
+        self.assertEqual(lib.status_code, 201)
+        r = self.api.post(f"/api/groups/{self.group.id}/books", {"prompt": "2026년 10월 2장"}, format="json")
+        book_id = r.json()["id"]
+        # 하나는 보정본 → 앨범 대신 폴더로 올라간다
+        edited = BookItem.objects.filter(book_id=book_id).first().photo
+        self.api.put(f"/api/photos/{edited.id}/edit", {"image": io.BytesIO(jpeg()), "edit": '{"brightness": 10}'},
+                     format="multipart")
+        r = self.api.post(f"/api/books/{book_id}/exports", {"kind": "album"}, format="json")
+        ex = Export.objects.get(id=r.json()["id"])
+        self.assertEqual(ex.status, Book.DONE, ex.error)
+        self.assertEqual(ex.result["in_album"], 1)
+        self.assertEqual(ex.result["uploaded"], 1)
+        self.assertEqual(Book.objects.get(id=book_id).nas_album_id, 77)
+        # 남의 그룹은 안 보인다
+        stranger = APIClient()
+        stranger.force_authenticate(self.other)
+        self.assertEqual(stranger.get(f"/api/books/{book_id}").status_code, 404)
+        self.assertEqual(stranger.get(f"/api/photos/{edited.id}/original").status_code, 404)
+        self.assertEqual(stranger.get(f"/api/groups/{self.group.id}/nas").status_code, 404)
+
+    def test_upload_edit_revert(self):
+        f = io.BytesIO(jpeg())
+        f.name = "a.jpg"
+        r = self.api.post(f"/api/groups/{self.group.id}/photos", {"files": [f]}, format="multipart")
+        self.assertEqual(r.status_code, 201, r.content)
+        pid = r.json()["items"][0]["id"]
+        r = self.api.put(f"/api/photos/{pid}/edit", {"image": io.BytesIO(jpeg((10, 10, 10))), "edit": '{"contrast": 5}'},
+                         format="multipart")
+        self.assertTrue(r.json()["edited"])
+        self.assertEqual(r.json()["edit"], {"contrast": 5})
+        r = self.api.delete(f"/api/photos/{pid}/edit")
+        self.assertFalse(r.json()["edited"])
+        self.assertEqual(self.api.get(f"/api/photos/{pid}/original").status_code, 200)
+        self.assertEqual(self.api.delete(f"/api/photos/{pid}").status_code, 204)
+
+    def test_cover_link(self):
+        self.add_share()
+        self.api.post(f"/api/groups/{self.group.id}/books", {"prompt": "2026년 10월 2장"}, format="json")
+        url = self.api.post(f"/api/groups/{self.group.id}/cover-link").json()["url"]
+        anon = APIClient()
+        r = anon.get(url.split("testserver")[-1])
+        self.assertEqual(r.status_code, 302)
+        self.assertTrue(anon.get(r["Location"]).status_code == 200)
+        self.api.delete(f"/api/groups/{self.group.id}/cover-link")
+        self.assertEqual(anon.get(url.split("testserver")[-1]).status_code, 404)
+
+    def test_weekly_best_once_per_week(self):
+        src = self.add_share()
+        Source.objects.filter(id=src.id).update(weekly_best=True)
+        now = datetime(2026, 10, 5, 1, tzinfo=UTC)  # 월요일 → 지난주 9/28~10/4
+        self.assertEqual(len(jobs.weekly_best(now)), 1)
+        self.assertEqual(jobs.weekly_best(now), [])
+
+    def test_list_queries_do_not_grow_with_rows(self):
+        self.add_share()
+        self.api.post(f"/api/groups/{self.group.id}/books", {"prompt": "2026년 10월 2장"}, format="json")
+        with CaptureQueriesContext(connection) as small_books:
+            self.api.get(f"/api/groups/{self.group.id}/books")
+        with CaptureQueriesContext(connection) as small_home:
+            self.api.get(f"/api/groups/{self.group.id}/home")
+        for _ in range(4):
+            self.api.post(f"/api/groups/{self.group.id}/books", {"prompt": "2026년 10월 2장"}, format="json")
+        with CaptureQueriesContext(connection) as big_books:
+            self.api.get(f"/api/groups/{self.group.id}/books")
+        with CaptureQueriesContext(connection) as big_home:
+            self.api.get(f"/api/groups/{self.group.id}/home")
+        self.assertEqual(len(big_books), len(small_books))
+        self.assertEqual(len(big_home), len(small_home))

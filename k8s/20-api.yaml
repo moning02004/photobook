@@ -1,0 +1,74 @@
+# 이미지 태그 ${API_TAG} 는 deploy.sh 가 채운다. kubectl apply -f 로 바로 올리지 않는다.
+# API (Django). 사진은 바깥 S3 버킷, 데이터는 바깥 PostgreSQL 이라 파드에 남는 것이 없어 여러 대로 늘려도 된다.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: photobook-api
+  namespace: photobook
+  labels:
+    app.kubernetes.io/name: photobook-api
+    app.kubernetes.io/part-of: photobook
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: photobook-api
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: photobook-api
+        app.kubernetes.io/part-of: photobook
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+      initContainers:
+        - name: migrate
+          image: ghcr.io/moning02004/photobook-api:${API_TAG}
+          command: ["python", "manage.py", "migrate", "--noinput"]
+          envFrom:
+            - configMapRef: {name: photobook-config}
+            - secretRef: {name: photobook-secret}
+      containers:
+        - name: api
+          image: ghcr.io/moning02004/photobook-api:${API_TAG}
+          ports:
+            - name: http
+              containerPort: 8000
+          envFrom:
+            - configMapRef: {name: photobook-config}
+            - secretRef: {name: photobook-secret}
+          # /api/healthz 는 DB 를 건드리지 않는다. Host 를 localhost 로 보내야 ALLOWED_HOSTS 에 걸리지 않는다.
+          readinessProbe:
+            httpGet:
+              path: /api/healthz
+              port: http
+              httpHeaders: [{name: Host, value: localhost}]
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /api/healthz
+              port: http
+              httpHeaders: [{name: Host, value: localhost}]
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            # 사진을 줄일 때 잠깐 메모리를 쓴다
+            limits: {memory: 1Gi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: photobook-api
+  namespace: photobook
+  labels:
+    app.kubernetes.io/name: photobook-api
+    app.kubernetes.io/part-of: photobook
+spec:
+  selector:
+    app.kubernetes.io/name: photobook-api
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

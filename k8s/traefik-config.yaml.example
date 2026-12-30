@@ -1,0 +1,16 @@
+# (선택, k3s) 앞단 nginx 가 보낸 X-Forwarded-Proto/For 를 traefik 이 그대로 넘기게 한다.
+# 없으면 traefik 이 X-Forwarded-Proto 를 http 로 덮어써서 API 가 https 로 열린 줄 모른다.
+# nginx 의 IP(대역)로 바꾼 뒤: sudo cp traefik-config.yaml.example /var/lib/rancher/k3s/server/manifests/traefik-config.yaml
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: traefik
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    ports:
+      web:
+        forwardedHeaders:
+          trustedIPs:
+            - 192.168.0.0/16   # 앞단 nginx 주소로 바꾼다
+            - 10.0.0.0/8

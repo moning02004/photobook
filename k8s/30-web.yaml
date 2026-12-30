@@ -1,0 +1,66 @@
+# 이미지 태그 ${WEB_TAG} 는 deploy.sh 가 채운다.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: photobook-web
+  namespace: photobook
+  labels:
+    app.kubernetes.io/name: photobook-web
+    app.kubernetes.io/part-of: photobook
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: photobook-web
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: photobook-web
+        app.kubernetes.io/part-of: photobook
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+      containers:
+        - name: web
+          image: ghcr.io/moning02004/photobook-web:${WEB_TAG}
+          ports:
+            - name: http
+              containerPort: 3000
+          env:
+            # Ingress 가 /api 를 API 로 바로 보내지만, 혹시 웹으로 온 /api 요청도 넘길 수 있게
+            - name: API_INTERNAL_URL
+              value: http://photobook-api
+            # 웹에는 비밀값을 주지 않는다
+            - name: APP_DOWNLOAD_URL
+              valueFrom: {configMapKeyRef: {name: photobook-config, key: APP_DOWNLOAD_URL}}
+            - name: ANDROID_PACKAGE
+              valueFrom: {configMapKeyRef: {name: photobook-config, key: ANDROID_PACKAGE}}
+            - name: ANDROID_CERT_SHA256
+              valueFrom: {configMapKeyRef: {name: photobook-config, key: ANDROID_CERT_SHA256}}
+          readinessProbe:
+            httpGet: {path: /manifest.webmanifest, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /manifest.webmanifest, port: http}
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 512Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: photobook-web
+  namespace: photobook
+  labels:
+    app.kubernetes.io/name: photobook-web
+    app.kubernetes.io/part-of: photobook
+spec:
+  selector:
+    app.kubernetes.io/name: photobook-web
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

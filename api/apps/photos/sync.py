@@ -1,0 +1,114 @@
+"""출처(NAS 앨범·공유 링크·개인 공간)에서 새 사진을 가져온다.
+
+1. NAS 목록을 찍은 시각 최신순으로 읽다가, 이미 아는 가장 최근 사진보다 하루 넘게 오래된 것이 나오면 멈춘다.
+2. 모르는 사진만 한 번에 만들고(bulk_create), NAS 썸네일(xl)을 받아 화면용 webp 와 선명도·dHash 를 만든다.
+3. 처음 연결한 출처는 SYNC_INITIAL_DAYS(기본 400일)까지만 거슬러 올라간다.
+"""
+import logging
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
+
+from django.conf import settings
+from django.db import close_old_connections, transaction
+from django.db.models import Q
+from django.utils import timezone
+
+from apps.files import images, storage
+from apps.photos.models import Photo, Source
+from apps.synology.client import Client, SynologyError, parse_share_link
+from apps.synology.models import NasConnection, nas_of
+
+log = logging.getLogger(__name__)
+INITIAL_DAYS = 400
+THUMB_WORKERS = 4
+
+
+def client_for(source: Source) -> Client:
+    if source.kind == Source.SHARE:
+        base, passphrase = parse_share_link(source.link)
+        nas = nas_of(source.group_id)
+        return Client(base, passphrase=passphrase, verify=nas.verify_ssl if nas else None)
+    nas = nas_of(source.group_id)
+    if nas is None:
+        raise SynologyError("NAS 연결이 없어요. 설정에서 NAS 를 먼저 연결해 주세요.")
+    return nas.client()
+
+
+def _store_thumb(client: Client, photo_id: int, item_id: int, cache_key: str) -> dict | None:
+    try:
+        data = client.thumbnail(item_id, cache_key, "xl")
+        p = images.process(data)
+    except (SynologyError, images.BadImage) as e:
+        log.warning("썸네일 %s 실패: %s", item_id, e)
+        return None
+    base = f"photos/{uuid.uuid4().hex}"
+    storage.put_bytes(f"{base}.webp", p.full, "image/webp")
+    storage.put_bytes(f"{base}_t.webp", p.thumb, "image/webp")
+    return {"id": photo_id, "key": f"{base}.webp", "thumb_key": f"{base}_t.webp", "sharpness": p.sharpness, "dhash": p.dhash}
+
+
+def sync(source_id: int) -> int:
+    """새로 들어온 사진 수. 실패하면 source.sync_error 에 남긴다"""
+    close_old_connections()
+    # 맡기: 돌고 있지 않거나, 돌던 것이 15분 넘게 멈춰 있으면 (다른 일꾼과 겹치지 않게 한 줄 UPDATE 로)
+    claimed = Source.objects.filter(id=source_id).exclude(kind=Source.UPLOAD).filter(
+        ~Q(sync_status="running") | Q(sync_started_at__lt=timezone.now() - timedelta(minutes=15))
+    ).update(sync_status="running", sync_started_at=timezone.now())
+    if not claimed:
+        return 0
+    source = Source.objects.get(id=source_id)
+    try:
+        client = client_for(source)
+        since = (source.newest_taken_at - timedelta(days=1)) if source.newest_taken_at else \
+            timezone.now() - timedelta(days=INITIAL_DAYS)
+        album_id = source.album_id if source.kind == Source.ALBUM else None
+        fresh = [it for it in client.iter_items(album_id=album_id, since=since) if it.type != "video"]
+        known = set(Photo.objects.filter(source=source, external_id__in=[it.id for it in fresh])
+                    .values_list("external_id", flat=True))
+        new_items = [it for it in fresh if it.id not in known]
+        now = timezone.now()
+        with transaction.atomic():
+            created = Photo.objects.bulk_create([
+                Photo(group_id=source.group_id, source=source, external_id=it.id, cache_key=it.cache_key,
+                      filename=it.filename, taken_at=it.taken_at or now, width=it.width, height=it.height,
+                      filesize=it.filesize, tags=it.tags, people=it.people)
+                for it in new_items], batch_size=500)
+        # bulk_create 가 id 를 돌려주지 않는 DB 도 있어 다시 읽는다
+        rows = list(Photo.objects.filter(source=source, external_id__in=[it.id for it in new_items], key="")
+                    .values_list("id", "external_id", "cache_key"))
+        with ThreadPoolExecutor(max_workers=THUMB_WORKERS) as pool:
+            done = [r for r in pool.map(lambda r: _store_thumb(client, *r), rows) if r]
+        Photo.objects.bulk_update([Photo(**d) for d in done], ["key", "thumb_key", "sharpness", "dhash"], batch_size=200)
+        newest = max((it.taken_at for it in fresh if it.taken_at), default=source.newest_taken_at)
+        Source.objects.filter(id=source.id).update(sync_status="idle", sync_error="", synced_at=now,
+                                                   newest_taken_at=newest)
+        if source.kind != Source.SHARE:
+            NasConnection.objects.filter(group_id=source.group_id).update(last_ok_at=now, last_error="")
+        if created:
+            _notify_new(source, len(created))
+        return len(created)
+    except SynologyError as e:
+        Source.objects.filter(id=source_id).update(sync_status="failed", sync_error=str(e)[:300], synced_at=timezone.now())
+        return 0
+    except Exception:
+        log.exception("사진 가져오기 %s 실패", source_id)
+        Source.objects.filter(id=source_id).update(sync_status="failed", sync_error="사진을 가져오지 못했어요.",
+                                                   synced_at=timezone.now())
+        return 0
+
+
+def _notify_new(source: Source, count: int) -> None:
+    from apps.groups.models import Membership
+    from apps.sso import together
+    if not together.enabled():
+        return
+    for user_id in Membership.objects.filter(group_id=source.group_id).values_list("user_id", flat=True):
+        together.notify(user_id, "새 사진이 올라왔어요", f"'{source.name}'에 사진 {count}장이 새로 들어왔어요. 확인해 보세요.", "home")
+
+
+def due_sources():
+    """확인할 때가 된 출처 (SYNC_INTERVAL_MINUTES 마다)"""
+    minutes = settings.SYNC_INTERVAL_MINUTES or 60
+    cutoff = timezone.now() - timedelta(minutes=minutes)
+    return Source.objects.exclude(kind=Source.UPLOAD).filter(Q(synced_at__isnull=True) | Q(synced_at__lt=cutoff))

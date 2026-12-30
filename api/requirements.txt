@@ -1,0 +1,20 @@
+# DRF 3.17 이 Django 6.1 을 아직 못 읽어서 6.0 계열로 고정한다 (먹보기와 같음)
+django>=6.0,<6.1
+djangorestframework>=3.17,<4
+djangorestframework-simplejwt>=5.5,<6
+gunicorn>=23
+uvicorn[standard]>=0.30
+# 바깥 PostgreSQL (접속 풀을 쓰려면 psycopg 3)
+psycopg[binary,pool]>=3.2,<4
+whitenoise>=6.6
+# 사진 줄이기·EXIF(위치) 지우기·webp
+pillow>=11,<13
+# 바깥 S3 호환 버킷 (RustFS·MinIO·R2·AWS S3)
+boto3>=1.35,<2
+# 아이폰 HEIC 사진 읽기
+pillow-heif>=0.18,<2
+# DB 필드 암호화 (Fernet)
+cryptography>=43
+# 통합 로그인(OIDC) id_token 서명 확인, IdP·로컬 모델·NAS 호출
+pyjwt[crypto]>=2.8,<3
+requests>=2.31,<3

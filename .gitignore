@@ -1,0 +1,24 @@
+# 비밀값
+.env
+.env.local
+k8s/photobook.env
+*.keystore
+
+# API
+api/.venv/
+api/db.sqlite3
+api/media/
+api/staticfiles/
+__pycache__/
+*.pyc
+.ruff_cache/
+
+# 웹·앱
+node_modules/
+web/.next/
+web/*.tsbuildinfo
+app/.expo/
+app/android/
+app/ios/
+
+.DS_Store

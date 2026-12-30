@@ -1,0 +1,41 @@
+# 술고래: api + web. DB 와 사진 저장소는 바깥 것을 쓴다 (.env).
+#   cp .env.example .env && vi .env
+#   docker compose pull && docker compose up -d
+#
+# 이미지는 GitHub Actions 가 main 에 푸시할 때마다 만들어 GHCR 에 올린다 (여기서는 빌드하지 않는다).
+#   PHOTOBOOK_IMAGE=ghcr.io/<github 아이디>, PHOTOBOOK_TAG=latest 또는 릴리스 태그(v2026.12.27-3)
+#   (첫 관리자: 화면에서 가입하거나) docker compose exec api python manage.py createsuperuser
+#   연결 확인: docker compose exec api python manage.py check_external
+#
+# 웹 포트 하나만 연다. 웹 서버가 같은 주소의 /api/* 를 api 컨테이너로 넘긴다.
+# 앞단 리버스 프록시(Nginx Proxy Manager·Caddy 등)에서 https 를 붙여 WEB_PORT 로 보내면 된다.
+name: photobook
+
+services:
+  api:
+    image: ${PHOTOBOOK_IMAGE:-ghcr.io/moning02004}/photobook-api:${PHOTOBOOK_TAG:-latest}
+    env_file: .env
+    environment:
+      RUN_MIGRATIONS: "1"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/healthz')"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+
+  web:
+    image: ${PHOTOBOOK_IMAGE:-ghcr.io/moning02004}/photobook-web:${PHOTOBOOK_TAG:-latest}
+    # 웹에는 비밀값을 주지 않는다. 앱 연결에 쓰는 값만
+    environment:
+      API_INTERNAL_URL: http://api:8000
+      APP_DOWNLOAD_URL: ${APP_DOWNLOAD_URL:-https://github.com/moning02004/photobook/releases/download/app-latest/photobook.apk}
+      ANDROID_PACKAGE: ${ANDROID_PACKAGE:-app.photobook}
+      ANDROID_CERT_SHA256: ${ANDROID_CERT_SHA256:-}
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "${WEB_PORT:-3000}:3000"
+    restart: unless-stopped
