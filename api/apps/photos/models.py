@@ -102,6 +102,8 @@ class Book(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     # 마지막으로 고르기를 시작한 때 (다시 고르기 포함) — 멈춘 일 찾기에 쓴다
     started_at = models.DateTimeField(null=True, blank=True)
+    # 맡은 서버가 30초마다 남기는 '아직 하고 있어요' — 끊기면 서버가 내려간 것 (jobs.fail_stale)
+    heartbeat_at = models.DateTimeField(null=True, blank=True)
     finished_at = models.DateTimeField(null=True, blank=True)
     # 내보낸 곳
     nas_album_id = models.BigIntegerField(null=True, blank=True)
@@ -141,4 +143,5 @@ class Export(models.Model):
     result = models.JSONField(default=dict, blank=True)
     requested_by = models.ForeignKey(User, null=True, on_delete=models.SET_NULL, related_name="+")
     created_at = models.DateTimeField(auto_now_add=True)
+    heartbeat_at = models.DateTimeField(null=True, blank=True)
     finished_at = models.DateTimeField(null=True, blank=True)

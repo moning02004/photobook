@@ -10,6 +10,7 @@ from django.contrib.auth.models import User
 from django.db import connection
 from django.test import TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
+from django.utils import timezone
 from PIL import Image
 from rest_framework.test import APIClient
 
@@ -466,6 +467,27 @@ class FlowTest(Base):
         self.assertEqual(Photo.objects.filter(ai_score__isnull=True).count(), 2)  # 건너뛴 묶음만 점수 없음
         self.assertTrue(all(k.get("max_tokens") for k in seen_kw))  # 모든 부름에 답 길이 상한
         self.assertTrue(all(k.get("timeout") for k in seen_kw if k.get("max_tokens", 0) <= 280))
+
+    def test_cut_off_job_is_reported(self):
+        self.add_share()
+        old = timezone.now() - timedelta(minutes=5)
+        cut = Book.objects.create(group=self.group, prompt="x", status=Book.RUNNING, progress="사진 보는 중 3/9",
+                                  started_at=old, heartbeat_at=old)
+        alive = Book.objects.create(group=self.group, prompt="y", status=Book.RUNNING, started_at=old,
+                                    heartbeat_at=timezone.now())
+        jobs._own(Book, alive.id)  # 이 프로세스가 맡은 일은 표시가 계속 새로 남는다
+        jobs.beat()
+        jobs.fail_stale(force=True)
+        cut.refresh_from_db()
+        alive.refresh_from_db()
+        self.assertEqual((cut.status, cut.error, cut.progress), (Book.FAILED, jobs.CUT_OFF, ""))
+        self.assertEqual(alive.status, Book.RUNNING)
+        jobs._owned[Book].discard(alive.id)
+        # 다시 고르면 다시 돈다
+        r = self.api.post(f"/api/books/{cut.id}/retry")
+        self.assertEqual(r.status_code, 202)
+        cut.refresh_from_db()
+        self.assertNotEqual(cut.status, Book.FAILED)
 
     def test_pool_size_scales_with_count(self):
         self.assertEqual(curate.pool_size(24), 72)

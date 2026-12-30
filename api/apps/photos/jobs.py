@@ -1,10 +1,14 @@
 """오래 걸리는 일을 요청과 떼어 뒤에서 돌린다: 사진 가져오기, 포토북 고르기, 내보내기.
 
 워커 프로세스마다 작은 스레드 풀 하나 (가족 규모라 큐 서버를 따로 두지 않는다).
-프로세스가 내려가면 하던 일은 STALE_AFTER 뒤에 '오래 걸림'으로 실패 처리되고 다시 할 수 있다.
+포토북·내보내기는 맡은 프로세스가 HEARTBEAT 마다 heartbeat_at 을 남긴다 (기다리는 중인 것 포함).
+프로세스가 내려가 그 표시가 DEAD_AFTER 넘게 끊기면 fail_stale 이 '끊겼어요'로 바꾸고, 다시 할 수 있다.
+API 를 여러 개 띄워도 서로 하던 일을 잘못 끊지 않는다.
 """
 import logging
 import tempfile
+import threading
+import time
 import uuid
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
@@ -28,13 +32,64 @@ log = logging.getLogger(__name__)
 class CurateError(Exception):
     """사용자에게 그대로 보여 줄 한 줄 이유"""
 
-STALE_AFTER = timedelta(minutes=45)
+STALE_AFTER = timedelta(minutes=45)   # 표시가 없던 옛 일
+HEARTBEAT = 30                        # 초
+DEAD_AFTER = timedelta(minutes=2)
+CUT_OFF = "서버가 다시 시작돼 끊겼어요. 다시 해 주세요."
 _pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="job")
+_owned: dict[type, set[int]] = {}
+_owned_lock = threading.Lock()
+_beater: threading.Thread | None = None
 
 
 def submit(fn, *args) -> None:
     """트랜잭션이 끝난 뒤에 돌린다 (방금 만든 행을 일꾼이 못 찾는 일이 없게)"""
-    transaction.on_commit(lambda: _pool.submit(fn, *args))
+    model = _TRACKED.get(fn)
+    if model is None:
+        transaction.on_commit(lambda: _pool.submit(fn, *args))
+        return
+
+    def start():
+        _own(model, args[0])
+        _pool.submit(_tracked, fn, model, *args)
+    transaction.on_commit(start)
+
+
+def _tracked(fn, model, obj_id, *rest):
+    try:
+        fn(obj_id, *rest)
+    finally:
+        with _owned_lock:
+            _owned.get(model, set()).discard(obj_id)
+
+
+def _own(model, obj_id: int) -> None:
+    global _beater
+    with _owned_lock:
+        _owned.setdefault(model, set()).add(obj_id)
+        if _beater is None or not _beater.is_alive():
+            _beater = threading.Thread(target=_beat_forever, name="job-heartbeat", daemon=True)
+            _beater.start()
+    model.objects.filter(id=obj_id).update(heartbeat_at=timezone.now())
+
+
+def beat() -> None:
+    """이 프로세스가 맡은 일(기다리는 것 포함)에 '아직 하고 있어요' 표시"""
+    with _owned_lock:
+        owned = {m: list(ids) for m, ids in _owned.items() if ids}
+    now = timezone.now()
+    for model, ids in owned.items():
+        model.objects.filter(id__in=ids).update(heartbeat_at=now)
+
+
+def _beat_forever() -> None:
+    while True:
+        time.sleep(HEARTBEAT)
+        try:
+            close_old_connections()
+            beat()
+        except Exception:
+            log.exception("작업 표시 남기기 실패")
 
 
 def sync_source(source_id: int) -> None:
@@ -97,13 +152,26 @@ def _notify_book(book: Book) -> None:
         together.notify(book.created_by_id, "포토북이 완성됐어요", f"'{book.title}' 사진을 골랐어요. 확인해 보세요.", f"books/{book.id}")
 
 
-def fail_stale() -> None:
+_stale_checked = 0.0
+
+
+def fail_stale(force: bool = False) -> None:
     """프로세스가 내려가 멈춘 일 정리 (요청 때마다 가볍게 부른다)"""
-    cutoff = timezone.now() - STALE_AFTER
-    Book.objects.filter(status__in=[Book.PENDING, Book.RUNNING]).filter(
+    global _stale_checked
+    if not force and time.monotonic() - _stale_checked < HEARTBEAT:
+        return  # 화면이 자주 불러도 DB 는 30초에 한 번만 훑는다
+    _stale_checked = time.monotonic()
+    now = timezone.now()
+    dead, cutoff = now - DEAD_AFTER, now - STALE_AFTER
+    working = [Book.PENDING, Book.RUNNING]
+    # 맡은 서버의 표시가 끊김 → 서버가 내려갔다
+    Book.objects.filter(status__in=working, heartbeat_at__lt=dead).update(status=Book.FAILED, error=CUT_OFF, progress="")
+    Export.objects.filter(status__in=working, heartbeat_at__lt=dead).update(status=Book.FAILED, error=CUT_OFF, progress="")
+    # 표시가 한 번도 없던 것 (이 기능 전에 시작한 일)
+    Book.objects.filter(status__in=working, heartbeat_at__isnull=True).filter(
         Q(started_at__lt=cutoff) | Q(started_at__isnull=True, created_at__lt=cutoff)).update(
         status=Book.FAILED, error="너무 오래 걸려 멈췄어요. 다시 해 주세요.", progress="")
-    Export.objects.filter(status__in=[Book.PENDING, Book.RUNNING], created_at__lt=cutoff).update(
+    Export.objects.filter(status__in=working, heartbeat_at__isnull=True, created_at__lt=cutoff).update(
         status=Book.FAILED, error="너무 오래 걸려 멈췄어요. 다시 해 주세요.", progress="")
 
 
@@ -287,3 +355,7 @@ def process_upload(group_id: int, source: Source, user_id: int, data: bytes, fil
                                 taken_at=p.taken_at or timezone.now(), width=p.width, height=p.height,
                                 filesize=len(data), key=f"{base}.webp", thumb_key=f"{base}_t.webp",
                                 original_key=f"{base}_o{ext}", sharpness=p.sharpness, dhash=p.dhash, uploaded_by_id=user_id)
+
+
+# 맡은 동안 heartbeat_at 을 남기는 일
+_TRACKED = {run_book: Book, run_export: Export}

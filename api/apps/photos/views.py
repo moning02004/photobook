@@ -429,6 +429,7 @@ class BookListView(APIView):
 
 class BookDetailView(APIView):
     def get(self, request, book_id):
+        jobs.fail_stale()  # 고르는 중 화면이 끊긴 것을 바로 알게
         b = _own_book(request.user, book_id)
         items = list(BookItem.objects.filter(book=b).select_related("photo"))
         exports = list(b.exports.order_by("-created_at")[:5])
@@ -491,7 +492,7 @@ class BookRetryView(APIView):
             b.criteria = {"period": b.criteria["period"]} if b.criteria.get("period") else {}  # 고른 기간은 그대로
         with transaction.atomic():
             Book.objects.filter(id=b.id).update(status=Book.PENDING, error="", progress="", prompt=b.prompt,
-                                                criteria=b.criteria, started_at=timezone.now())
+                                                criteria=b.criteria, started_at=timezone.now(), heartbeat_at=timezone.now())
             jobs.submit(jobs.run_book, b.id)
         return Response(status=202)
 
