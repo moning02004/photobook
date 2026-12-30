@@ -12,6 +12,7 @@ import hashlib
 import hmac
 import time
 import uuid
+from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
 from urllib.parse import quote, urlencode
@@ -52,10 +53,31 @@ def _local_path(key: str) -> Path:
     return path
 
 
+class StorageError(Exception):
+    """사진 저장소에 쓰지 못함 — 대개 설정(키·버킷·주소) 문제라 사람에게 그대로 보여 준다"""
+
+
+@contextmanager
+def _writing():
+    from botocore.exceptions import BotoCoreError, ClientError
+    try:
+        yield
+    except ClientError as e:
+        code = (e.response.get("Error") or {}).get("Code", "")
+        hint = {"InvalidAccessKeyId": "S3_ACCESS_KEY_ID 를 확인해 주세요.",
+                "SignatureDoesNotMatch": "S3_SECRET_ACCESS_KEY 를 확인해 주세요.",
+                "NoSuchBucket": f"버킷 '{settings.S3_BUCKET}' 이 없어요. S3_BUCKET 을 확인해 주세요.",
+                "AccessDenied": "이 키에 버킷 쓰기 권한이 없어요."}.get(code, "S3 설정을 확인해 주세요.")
+        raise StorageError(f"사진 저장소(S3)에 쓰지 못했어요 ({code or 'error'}). {hint}") from e
+    except BotoCoreError as e:
+        raise StorageError(f"사진 저장소(S3)에 닿지 않아요 ({e.__class__.__name__}). S3_ENDPOINT_URL 을 확인해 주세요.") from e
+
+
 def put_bytes(key: str, data: bytes, content_type: str) -> None:
     if settings.STORAGE_BACKEND == "s3":
-        _client().put_object(Bucket=settings.S3_BUCKET, Key=_full_key(key), Body=data, ContentType=content_type,
-                             CacheControl="private, max-age=31536000, immutable")
+        with _writing():
+            _client().put_object(Bucket=settings.S3_BUCKET, Key=_full_key(key), Body=data, ContentType=content_type,
+                                 CacheControl="private, max-age=31536000, immutable")
         return
     path = _local_path(key)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -94,7 +116,12 @@ def content_type_of(key: str) -> str:
 def put_file(key: str, path, content_type: str) -> None:
     """큰 파일(zip)을 디스크에서 그대로 올린다 (메모리에 다 올리지 않게)"""
     if settings.STORAGE_BACKEND == "s3":
-        _client().upload_file(str(path), settings.S3_BUCKET, _full_key(key), ExtraArgs={"ContentType": content_type})
+        from boto3.exceptions import S3UploadFailedError
+        try:
+            with _writing():
+                _client().upload_file(str(path), settings.S3_BUCKET, _full_key(key), ExtraArgs={"ContentType": content_type})
+        except S3UploadFailedError as e:
+            raise StorageError(f"사진 저장소(S3)에 올리지 못했어요. S3 설정을 확인해 주세요. ({e})"[:300]) from e
         return
     import shutil
     target = _local_path(key)

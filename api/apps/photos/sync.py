@@ -103,7 +103,7 @@ def sync(source_id: int) -> int:
         if done:
             _notify_new(source, len(done))
         return len(done)
-    except SynologyError as e:
+    except (SynologyError, storage.StorageError) as e:
         Source.objects.filter(id=source_id).update(sync_status="failed", sync_error=str(e)[:300], synced_at=timezone.now())
         return 0
     except Exception:

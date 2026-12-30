@@ -261,6 +261,42 @@ class SyncFixTest(Base):
         self.assertEqual(Source.objects.get(id=src.id).sync_error, "")
 
 
+class StorageErrorTest(Base):
+    def _bad_key(self):
+        from botocore.exceptions import ClientError
+        err = ClientError({"Error": {"Code": "InvalidAccessKeyId", "Message": "no"}}, "PutObject")
+        client = mock.Mock(put_object=mock.Mock(side_effect=err))
+        return [override_settings(STORAGE_BACKEND="s3", S3_BUCKET="b"),
+                mock.patch.object(storage, "_client", return_value=client)]
+
+    def test_sync_reports_bad_s3_key(self):
+        ctx = self._bad_key()
+        for c in ctx:
+            c.__enter__()
+        try:
+            src = self.add_share()
+        finally:
+            for c in reversed(ctx):
+                c.__exit__(None, None, None)
+        src.refresh_from_db()
+        self.assertEqual(src.sync_status, "failed")
+        self.assertIn("S3_ACCESS_KEY_ID", src.sync_error)
+
+    def test_upload_returns_503_with_reason(self):
+        ctx = self._bad_key()
+        for c in ctx:
+            c.__enter__()
+        try:
+            f = io.BytesIO(jpeg())
+            f.name = "a.jpg"
+            r = self.api.post(f"/api/groups/{self.group.id}/photos", {"files": [f]}, format="multipart")
+        finally:
+            for c in reversed(ctx):
+                c.__exit__(None, None, None)
+        self.assertEqual(r.status_code, 503)
+        self.assertIn("InvalidAccessKeyId", r.json()["detail"])
+
+
 class FlowTest(Base):
     def test_share_sync_book_and_zip(self):
         src = self.add_share()

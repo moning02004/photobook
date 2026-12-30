@@ -117,6 +117,19 @@ def normalize_base_url(url: str) -> str:
     return f"{u.scheme}://{u.netloc}{path}"
 
 
+_warned: set[str] = set()
+
+
+def _quiet_insecure_warning(base: str) -> None:
+    import warnings
+
+    from urllib3.exceptions import InsecureRequestWarning
+    warnings.filterwarnings("ignore", category=InsecureRequestWarning)
+    if base not in _warned:
+        _warned.add(base)
+        log.warning("%s: 인증서 확인을 끄고 연결해요 (NAS 설정의 '자체 서명 인증서 허용').", base)
+
+
 class Client:
     """NAS 하나. sid 를 들고 있다가 끝나면(119) 한 번 다시 로그인한다.
 
@@ -131,6 +144,8 @@ class Client:
         self.on_session = on_session
         self.http = requests.Session()
         self.http.verify = settings.SYNOLOGY_VERIFY_SSL if verify is None else verify
+        if not self.http.verify:  # 사용자가 고른 것: 요청마다 찍히는 경고 대신 한 번만
+            _quiet_insecure_warning(self.base)
         self.http.headers["User-Agent"] = "Photobook/1.0"
         self._versions: dict[str, tuple[str, int]] | None = None
         self._share_ready = False
