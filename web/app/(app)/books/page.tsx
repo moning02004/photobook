@@ -32,7 +32,6 @@ export default function BooksPage() {
                 </div>
                 {isLoading ? <Loading/> : !data?.length ? (
                     <Empty title={mine ? "아직 만든 포토북이 없어요" : "그룹에 포토북이 없어요"}
-                           desc="'2026년 10월 베스트 뽑아줘'처럼 부탁하면 AI 가 사진을 골라 줘요."
                            action={<Link href="/books/new" className="h-11 px-4 rounded-2xl bg-accent text-on-accent font-bold text-[14px] inline-flex items-center gap-1.5"><LuSparkles size={16}/>첫 포토북 만들기</Link>}/>
                 ) : (
                     <div className="grid grid-cols-2 gap-3 pb-4">{data.map((b) => <BookCard key={b.id} b={b}/>)}</div>

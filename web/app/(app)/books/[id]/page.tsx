@@ -123,7 +123,7 @@ export default function BookPage() {
                 {working ? (
                     <Card className="mt-4 p-5">
                         <Progress text={b.progress || "곧 시작해요"}/>
-                        <p className="mt-2 text-[12.5px] text-ink3">로컬 AI 가 사진을 한 장씩 보고 있어요. 사진이 많으면 몇 분 걸려요. 이 화면을 닫아도 계속 골라요.</p>
+                        <p className="mt-2 text-[12.5px] text-ink3">화면을 닫아도 계속 골라요.</p>
                     </Card>
                 ) : b.status === "failed" ? (
                     <Card className="mt-4 p-5">
@@ -288,7 +288,6 @@ function RetrySheet({open, onClose, book}: {open: boolean; onClose: () => void; 
     };
     return (
         <Sheet open={open} onClose={onClose} title="다시 고르기">
-            <p className="text-[13px] text-ink3 mb-3">부탁을 고치면 조건을 새로 읽어요. 이미 AI 가 본 사진은 다시 보지 않아 빨라요.</p>
             <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} rows={3} maxLength={300}
                       className="w-full p-4 rounded-2xl bg-fill text-ink outline-none resize-none"/>
             <Button onClick={go} busy={busy} disabled={!prompt.trim()} className="w-full mt-3"><LuRefreshCw size={17}/>다시 고르기</Button>

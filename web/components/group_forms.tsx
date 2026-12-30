@@ -53,7 +53,6 @@ export function GroupForms({onDone}: {onDone?: (g: Group) => void}) {
             <form onSubmit={create} className="pb-6 flex flex-col gap-3">
                 <div>
                     <h3 className="text-[16px] font-bold text-ink">새 그룹 만들기</h3>
-                    <p className="text-[13px] text-ink3 mt-1">만든 사람이 관리자가 되고, 초대 코드로 가족을 부를 수 있어요.</p>
                 </div>
                 <Field label="그룹 이름">
                     <input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} maxLength={40}

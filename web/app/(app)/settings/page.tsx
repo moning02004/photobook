@@ -103,7 +103,7 @@ export default function SettingsPage() {
                     <button onClick={() => setPwOpen(true)} className="text-left text-[13.5px] text-ink3 underline underline-offset-4 cursor-pointer">
                         비밀번호 바꾸기
                     </button>
-                ) : <p className="text-[12.5px] text-ink4">통합 로그인으로 들어온 계정이에요.</p>}
+                ) : null}
             </Card>
 
             <SectionTitle right={isOwner ? <button onClick={renameGroup} className="text-[12.5px] text-ink3 cursor-pointer">이름 바꾸기</button> : null}>
@@ -112,7 +112,7 @@ export default function SettingsPage() {
             <Card className="overflow-hidden">
                 {isOwner && group.invite_code ? (
                     <div className="p-5 border-b border-line/70">
-                        <p className="text-[12.5px] font-semibold text-ink3">초대 코드 — 가족에게 보내 주세요</p>
+                        <p className="text-[12.5px] font-semibold text-ink3">초대 코드</p>
                         <div className="mt-2 flex items-center gap-2">
                             <span className="flex-1 h-12 rounded-2xl bg-fill flex items-center px-4 font-mono text-[20px] tracking-[0.3em] text-ink">
                                 {group.invite_code}
@@ -184,7 +184,7 @@ export default function SettingsPage() {
                     ))}
                     <button onClick={() => setAddOpen(true)}
                             className="w-full h-12 mt-1 rounded-2xl text-ink2 text-[14px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer sm:hover:bg-fill">
-                        <LuPlus size={16}/>그룹 추가 (만들기 · 초대 코드)
+                        <LuPlus size={16}/>그룹 추가
                     </button>
                 </div>
             </Card>
@@ -194,7 +194,7 @@ export default function SettingsPage() {
 
             <SectionTitle>앱</SectionTitle>
             <Card className="p-5 flex flex-col gap-3 text-[13.5px]">
-                <div className="flex justify-between"><span className="text-ink3">서버 버전</span><span className="text-ink">{me?.version ?? "-"}</span></div>
+                <div className="flex justify-between"><span className="text-ink3">버전</span><span className="text-ink">{me?.version ?? "-"}</span></div>
                 {app ? (
                     <div className="flex justify-between items-center">
                         <span className="text-ink3">앱 버전 {app.version}</span>
@@ -214,7 +214,6 @@ export default function SettingsPage() {
                     </span>
                     <span className="flex-1 min-w-0">
                         <span className="block text-[15px] font-bold text-ink">안드로이드 앱 받기</span>
-                        <span className="block text-[12.5px] text-ink2 mt-0.5">새 사진 알림을 받고 새 버전도 알아서 받아요</span>
                     </span>
                 </a>
             ) : null}
@@ -230,10 +229,10 @@ export default function SettingsPage() {
     );
 }
 
-const THEMES: {key: ThemeChoice; label: string; hint: string}[] = [
-    {key: "light", label: "라이트", hint: "기본"},
-    {key: "dark", label: "다크", hint: "암실"},
-    {key: "system", label: "기기 설정", hint: "따라가기"},
+const THEMES: {key: ThemeChoice; label: string}[] = [
+    {key: "light", label: "라이트"},
+    {key: "dark", label: "다크"},
+    {key: "system", label: "기기 설정"},
 ];
 
 /** 테마 고르기: 작은 화면 그림 + 이름. 라이트도 메뉴·요약 카드는 암실 색 그대로다 */
@@ -251,7 +250,6 @@ function ThemePicker() {
                         <span className="mt-2 flex items-center justify-center gap-1 text-[13.5px] font-bold text-ink">
                             {on ? <LuCheck size={14} className="text-accent-text"/> : null}{t.label}
                         </span>
-                        <span className="block text-[11px] text-ink3">{t.hint}</span>
                     </button>
                 );
             })}

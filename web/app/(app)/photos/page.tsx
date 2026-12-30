@@ -105,8 +105,7 @@ function Photos() {
             ))}
             {list.isLoading ? <Loading/> : days.length === 0 ? (
                 <Empty title={onlyNew ? "새 사진이 없어요" : syncing.length > 0 ? "사진을 가져오고 있어요" : "아직 사진이 없어요"}
-                       desc={syncing.length > 0 ? "처음에는 미리보기를 만드느라 몇 분 걸릴 수 있어요. 끝나면 바로 보여요."
-                           : "설정에서 Synology Photos 공유 링크나 NAS 앨범을 넣으면 사진을 가져와요."}
+                       desc={syncing.length > 0 ? "몇 분 걸릴 수 있어요." : undefined}
                        action={onlyNew ? <button onClick={() => router.replace("/photos")} className="text-accent-text font-bold cursor-pointer">모든 사진 보기</button> : undefined}/>
             ) : days.map((d) => (
                 <section key={d.day}>

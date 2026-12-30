@@ -36,7 +36,6 @@ export default function NewBookPage() {
             <PageHeader back title="포토북 만들기"/>
             <form onSubmit={submit} className="px-5 pt-4">
                 <h1 className="text-[24px] font-extrabold tracking-tight text-ink leading-tight">어떤 사진을<br/>골라 드릴까요?</h1>
-                <p className="mt-2 text-[13.5px] text-ink3">기간·장 수·주제를 말로 적어 주세요. 날짜가 없으면 모든 사진에서, 장 수가 없으면 24장을 골라요.</p>
                 <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} rows={3} maxLength={300} autoFocus
                           placeholder="예: 2026년 10월 베스트 뽑아줘"
                           className="mt-4 w-full p-4 rounded-2xl bg-surface border border-line text-ink text-[16px] placeholder:text-ink4 outline-none focus:border-accent resize-none"/>
@@ -47,9 +46,9 @@ export default function NewBookPage() {
                     ))}
                 </div>
 
-                <SectionTitle>어디에서 고를까요? <span className="font-medium text-ink4">(안 고르면 전부)</span></SectionTitle>
+                <SectionTitle right={<span className="text-[12px] text-ink4">안 고르면 전체</span>}>사진 모음</SectionTitle>
                 {isLoading ? <Loading/> : !sources?.length ? (
-                    <Card><Empty title="사진 모음이 없어요" desc="설정에서 공유 링크·NAS 앨범을 넣거나 사진을 올려 주세요."
+                    <Card><Empty title="사진 모음이 없어요"
                                  action={<Link href="/settings#sources" className="text-accent-text font-bold">사진 모음 넣기</Link>}/></Card>
                 ) : (
                     <Card className="overflow-hidden">
@@ -71,7 +70,7 @@ export default function NewBookPage() {
                     </Card>
                 )}
                 <Button type="submit" busy={busy} disabled={!prompt.trim() || !sources?.length} className="w-full mt-6 mb-6">
-                    <LuSparkles size={18}/>AI 에게 고르게 하기
+                    <LuSparkles size={18}/>AI로 고르기
                 </Button>
             </form>
         </div>

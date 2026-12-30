@@ -98,13 +98,11 @@ export default function HomePage() {
                             </button>
                         ))}
                     </div>
-                    {!data.ai_enabled ? <p className="mt-2 text-[12px] text-ink3 px-1">AI 가 꺼져 있어 선명하고 겹치지 않는 사진 순으로 골라요.</p> : null}
                 </form>
 
                 {noSources ? (
                     <Card className="mt-6 p-5">
                         <Empty title="사진 모음을 먼저 이어 주세요"
-                               desc="Synology Photos 공유 링크를 붙여 넣거나, NAS 를 연결해 앨범을 고르거나, 사진을 직접 올릴 수 있어요."
                                action={<div className="flex gap-2 justify-center">
                                    <Link href="/settings#sources" className="h-11 px-4 rounded-2xl bg-accent text-on-accent font-bold text-[14px] inline-flex items-center gap-1.5"><LuServer size={16}/>사진 모음 넣기</Link>
                                    <Link href="/photos?upload=1" className="h-11 px-4 rounded-2xl bg-fill text-ink font-bold text-[14px] inline-flex items-center gap-1.5"><LuImagePlus size={16}/>직접 올리기</Link>

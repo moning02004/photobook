@@ -43,12 +43,9 @@ export function NasSection({group}: {group: Group}) {
                     </>
                 ) : (
                     <>
-                        <p className="text-[13.5px] text-ink2 leading-relaxed">
-                            NAS 를 연결하면 Synology Photos 앨범·개인 공간에서 사진을 가져오고, 포토북을 NAS 앨범·폴더로 보낼 수 있어요.
-                            공유 링크만 쓸 거면 연결하지 않아도 돼요.
-                        </p>
+                        <p className="text-[13.5px] text-ink3">NAS 앨범 가져오기·포토북 올리기에 필요해요.</p>
                         {isOwner ? <Button onClick={() => setOpen(true)} className="w-full mt-3 !h-11 !text-[14px]">NAS 연결하기</Button>
-                            : <p className="mt-2 text-[12.5px] text-ink4">그룹 관리자가 연결할 수 있어요.</p>}
+                            : <p className="mt-2 text-[12.5px] text-ink4">관리자만 연결할 수 있어요.</p>}
                     </>
                 )}
             </Card>
@@ -77,16 +74,16 @@ function NasSheet({open, onClose, group, nas}: {open: boolean; onClose: () => vo
     return (
         <Sheet open={open} onClose={onClose} title="NAS 연결">
             <form onSubmit={submit} className="flex flex-col gap-3">
-                <Field label="NAS 주소" hint="DSM 주소 그대로. 예: https://nas.example.com:5001 (QuickConnect 주소는 안 돼요)">
+                <Field label="NAS 주소" hint="QuickConnect 주소는 안 돼요">
                     <input className={inputClass} value={form.base_url} onChange={set("base_url")} placeholder="https://nas.example.com:5001" autoCapitalize="none" required/>
                 </Field>
-                <Field label="NAS 아이디" hint="2단계 인증이 꺼진 이 앱 전용 계정을 권해요 (Synology Photos·File Station 권한만).">
+                <Field label="NAS 아이디" hint="2단계 인증이 꺼진 계정">
                     <input className={inputClass} value={form.account} onChange={set("account")} autoCapitalize="none" autoComplete="off" required/>
                 </Field>
-                <Field label={nas ? "비밀번호 (바꿀 때만)" : "비밀번호"} hint="암호화해서 보관하고 화면에 다시 보여 주지 않아요.">
+                <Field label={nas ? "비밀번호 (바꿀 때만)" : "비밀번호"}>
                     <input className={inputClass} type="password" value={form.password} onChange={set("password")} autoComplete="new-password" required={!nas}/>
                 </Field>
-                <Field label="포토북을 올릴 폴더" hint="개인 공간이면 /home/Photos/… 아래에 올려야 Synology Photos 에 보여요.">
+                <Field label="포토북을 올릴 폴더" hint="Synology Photos 에 보이려면 /home/Photos 아래">
                     <input className={inputClass} value={form.upload_folder} onChange={set("upload_folder")} autoCapitalize="none"/>
                 </Field>
                 <label className="flex items-center gap-2 text-[13.5px] text-ink2 px-1">
@@ -127,7 +124,7 @@ export function SourcesSection({group}: {group: Group}) {
                 <span id="sources">사진 모음</span>
             </SectionTitle>
             <Card className="overflow-hidden">
-                {!sources?.length ? <p className="p-5 text-[13.5px] text-ink3">Synology Photos 공유 링크나 NAS 앨범을 넣어 주세요.</p> : sources.map((s) => (
+                {!sources?.length ? <p className="p-5 text-[13.5px] text-ink3">아직 없어요.</p> : sources.map((s) => (
                     <div key={s.id} className="px-5 py-3.5 border-b border-line/70 last:border-0">
                         <div className="flex items-center gap-2">
                             <span className="flex-1 min-w-0">
@@ -192,7 +189,7 @@ function AddSourceSheet({open, onClose, group, onDone}: {open: boolean; onClose:
             </div>
             <form onSubmit={submit} className="flex flex-col gap-3">
                 {kind === "share" ? (
-                    <Field label="Synology Photos 공유 링크" hint="앨범 › 공유 › 링크 복사. 비밀번호를 건 링크는 아직 안 돼요. 링크는 암호화해 보관해요.">
+                    <Field label="공유 링크" hint="비밀번호를 건 링크는 안 돼요">
                         <div className="relative">
                             <LuLink className="absolute left-4 top-1/2 -translate-y-1/2 text-ink4" size={16}/>
                             <input className={`${inputClass} pl-10`} value={link} onChange={(e) => setLink(e.target.value)} autoCapitalize="none"
@@ -200,7 +197,7 @@ function AddSourceSheet({open, onClose, group, onDone}: {open: boolean; onClose:
                         </div>
                     </Field>
                 ) : !nas?.nas ? (
-                    <p className="text-[13.5px] text-ink3">NAS 를 먼저 연결해 주세요 (그룹 관리자).</p>
+                    <p className="text-[13.5px] text-ink3">NAS 를 먼저 연결해 주세요.</p>
                 ) : kind === "album" ? (
                     <Field label="앨범">
                         {albumsLoading ? <p className="text-[13px] text-ink3">앨범 불러오는 중…</p> : albumsError ? <p className="text-[13px] text-bad">{(albumsError as Error).message}</p> : (
@@ -215,7 +212,7 @@ function AddSourceSheet({open, onClose, group, onDone}: {open: boolean; onClose:
                         )}
                     </Field>
                 ) : (
-                    <p className="text-[13.5px] text-ink2">이 NAS 계정의 개인 공간 사진을 모두 가져와요. 처음에는 최근 400일만 가져와요.</p>
+                    <p className="text-[13.5px] text-ink2">개인 공간 사진을 최근 400일부터 가져와요.</p>
                 )}
                 <Field label="이름 (선택)">
                     <input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} maxLength={80} placeholder="예: 가족 공유 앨범"/>
@@ -241,11 +238,9 @@ export function CoverSection({group}: {group: Group}) {
     };
     return (
         <>
-            <SectionTitle>투게더 커버 이미지</SectionTitle>
+            <SectionTitle>투게더 커버</SectionTitle>
             <Card className="p-5">
-                <p className="text-[13px] text-ink2 leading-relaxed">
-                    이 주소는 늘 가장 최근 포토북의 표지 사진을 보여 줘요. 투게더 그룹 커버 이미지 주소로 넣으면 주간 베스트가 나올 때마다 커버가 저절로 바뀌어요.
-                </p>
+                <p className="text-[13px] text-ink3">최근 포토북 표지가 보이는 주소예요. 투게더 그룹 커버에 넣어 주세요.</p>
                 {data?.url ? (
                     <div className="mt-3 flex gap-2">
                         <input readOnly value={data.url} className={`${inputClass} !text-[12.5px]`} onFocus={(e) => e.target.select()}/>

@@ -28,7 +28,7 @@ export default function Onboarding() {
                     {user?.name ? `${user.name}님, ` : ""}반가워요!<br/>사진을 함께 볼 그룹이 필요해요
                 </h1>
                 <p className="mt-2 text-[14px] text-ink3 leading-relaxed">
-                    NAS 연결·사진·포토북은 그룹마다 따로 모여요. 가족 그룹을 만들거나 초대 코드로 들어가세요.
+                    가족 그룹을 만들거나 초대 코드로 들어가세요.
                 </p>
                 <div className="mt-8">
                     <GroupForms onDone={() => router.replace("/home")}/>
