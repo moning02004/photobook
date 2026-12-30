@@ -245,6 +245,15 @@ class SyncFixTest(Base):
         self.assertEqual(self.api.get(f"/api/groups/{self.group.id}/sources").json()[0]["photo_count"], 5)
         self.assertEqual(Source.objects.get(id=src.id).sync_error, "")
 
+    def test_share_fills_photos_older_than_last_sync(self):
+        src = self.add_share()  # 2026-10 사진 5장
+        self.fake.items += [Item(id=900 + i, filename=f"OLD_{i}.jpg", taken_at=datetime(2021, 3, 1 + i, tzinfo=UTC),
+                                 width=640, height=480, cache_key=f"old{i}", type="photo", filesize=1, exif={}, tags=[],
+                                 people=[]) for i in range(3)]
+        self.assertEqual(sync.sync(src.id), 3)
+        self.assertEqual(Photo.objects.filter(source=src).exclude(key="").count(), 8)
+        self.assertEqual(sync.sync(src.id), 0)  # 다시 돌려도 겹치지 않는다
+
     def test_failed_thumbnails_are_reported_and_retried(self):
         good = self.fake.thumbnail
         self.fake.thumbnail = mock.Mock(side_effect=SynologyError("NAS 가 요청을 거절했어요 (코드 105)."))

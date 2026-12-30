@@ -1,8 +1,9 @@
 """출처(NAS 앨범·공유 링크·개인 공간)에서 새 사진을 가져온다.
 
-1. NAS 목록을 찍은 시각 최신순으로 읽다가, 이미 아는 가장 최근 사진보다 하루 넘게 오래된 것이 나오면 멈춘다.
+1. 공유 링크·NAS 앨범은 매번 전부 훑는다 (몇백~몇천 장, 500장씩 한 번에). 개인 공간 전체는 찍은 시각 최신순으로
+   읽다가 이미 아는 가장 최근 사진보다 하루 넘게 오래된 것이 나오면 멈춘다.
 2. 모르는 사진만 한 번에 만들고(bulk_create), NAS 썸네일(xl)을 받아 화면용 webp 와 선명도·dHash 를 만든다.
-3. 처음 가져올 때: 공유 링크·NAS 앨범은 전부, 개인 공간 전체는 최근 INITIAL_DAYS(400일)까지만.
+3. 개인 공간 전체는 처음에 최근 INITIAL_DAYS(400일)까지만.
 4. 미리보기를 못 받은 사진(key 없음)은 다음 가져오기 때 다시 받는다. 받지 못한 사진이 있으면 이유를 sync_error 에 남긴다.
 """
 import logging
@@ -68,12 +69,13 @@ def sync(source_id: int) -> int:
     source = Source.objects.get(id=source_id)
     try:
         client = client_for(source)
-        if source.newest_taken_at:
-            since = source.newest_taken_at - timedelta(days=1)
-        elif source.kind == Source.LIBRARY:
-            since = timezone.now() - timedelta(days=INITIAL_DAYS)
-        else:  # 공유 링크·앨범은 정해진 사진 묶음이라 오래된 사진도 다 가져온다
+        if source.kind != Source.LIBRARY:
+            # 공유 링크·앨범은 정해진 사진 묶음: 매번 전부 훑어 빠진 사진을 채운다 (예전 사진을 나중에 넣어도 들어온다)
             since = None
+        elif source.newest_taken_at:
+            since = source.newest_taken_at - timedelta(days=1)
+        else:
+            since = timezone.now() - timedelta(days=INITIAL_DAYS)
         album_id = source.album_id if source.kind == Source.ALBUM else None
         fresh = [it for it in client.iter_items(album_id=album_id, since=since) if it.type != "video"]
         known = set(Photo.objects.filter(source=source, external_id__in=[it.id for it in fresh])
