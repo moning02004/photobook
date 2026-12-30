@@ -9,6 +9,7 @@ import {
     LuAlbum, LuArrowLeft, LuArrowRight, LuCheck, LuDownload, LuFileArchive, LuFolderUp, LuPencil, LuPlus, LuRefreshCw,
     LuStar, LuTrash2, LuX,
 } from "react-icons/lu";
+import {ask, askText} from "@/components/dialog";
 import {Tile} from "@/components/photo_bits";
 import {Button, Card, Loading, PageHeader, Progress, SectionTitle, Sheet, Spinner} from "@/components/ui";
 import {api, toastError} from "@/lib/api";
@@ -60,13 +61,13 @@ export default function BookPage() {
     const working = b.status === "pending" || b.status === "running";
 
     const rename = async () => {
-        const next = window.prompt("포토북 이름", b.title)?.trim();
+        const next = await askText({title: "포토북 이름", value: b.title, maxLength: 80});
         if (!next || next === b.title) return;
         try { await api(`/books/${b.id}`, {method: "PATCH", body: {title: next}}); await qc.invalidateQueries({queryKey: ["book", id]}); }
         catch (e) { toastError(e); }
     };
     const remove = async () => {
-        if (!window.confirm("이 포토북을 지울까요? 사진은 그대로 남아요.")) return;
+        if (!(await ask({title: "이 포토북을 지울까요?", body: "사진은 그대로 남아요.", confirm: "지우기", danger: true}))) return;
         try { await api(`/books/${b.id}`, {method: "DELETE"}); await qc.invalidateQueries({queryKey: ["books"]}); router.replace("/books"); }
         catch (e) { toastError(e); }
     };

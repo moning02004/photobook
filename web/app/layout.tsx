@@ -2,6 +2,7 @@ import type {Metadata, Viewport} from "next";
 import {Toaster} from "react-hot-toast";
 import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css";
 import "./globals.css";
+import {DialogHost} from "@/components/dialog";
 import {Providers} from "@/components/providers";
 import {AppPrompt} from "@/components/app_prompt";
 import {WebUpdate} from "@/components/web_update";
@@ -32,6 +33,7 @@ export default function RootLayout({children}: Readonly<{children: React.ReactNo
         <body className="min-h-full flex flex-col font-sans">
         <Providers>
             {children}
+            <DialogHost/>
             <AppPrompt/>
             <WebUpdate/>
         </Providers>

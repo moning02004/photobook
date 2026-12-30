@@ -4,6 +4,7 @@ import {useQuery, useQueryClient} from "@tanstack/react-query";
 import Link from "next/link";
 import {useParams, useRouter} from "next/navigation";
 import {LuDownload, LuSlidersHorizontal, LuStar, LuTrash2, LuUndo2} from "react-icons/lu";
+import {ask} from "@/components/dialog";
 import {Loading, PageHeader} from "@/components/ui";
 import {API, api, toastError} from "@/lib/api";
 import {useAuth} from "@/lib/auth";
@@ -31,14 +32,14 @@ export default function PhotoPage() {
         } catch (e) { toastError(e); }
     };
     const revert = async () => {
-        if (!window.confirm("보정을 지우고 원래 사진으로 되돌릴까요?")) return;
+        if (!(await ask({title: "원래 사진으로 되돌릴까요?", body: "보정한 내용이 지워져요.", confirm: "되돌리기", danger: true}))) return;
         try {
             await api(`/photos/${p.id}/edit`, {method: "DELETE"});
             await qc.invalidateQueries({queryKey: ["photo", id]});
         } catch (e) { toastError(e); }
     };
     const remove = async () => {
-        if (!window.confirm("이 사진을 지울까요? (직접 올린 사진만 지울 수 있어요)")) return;
+        if (!(await ask({title: "이 사진을 지울까요?", body: "직접 올린 사진만 지울 수 있어요.", confirm: "지우기", danger: true}))) return;
         try {
             await api(`/photos/${p.id}`, {method: "DELETE"});
             await qc.invalidateQueries({queryKey: ["photos"]});

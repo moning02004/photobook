@@ -5,6 +5,7 @@ import {useQuery, useQueryClient} from "@tanstack/react-query";
 import {type FormEvent, useState} from "react";
 import toast from "react-hot-toast";
 import {LuCopy, LuLink, LuPlus, LuRefreshCw, LuServer, LuTrash2} from "react-icons/lu";
+import {ask} from "@/components/dialog";
 import {Button, Card, Field, SectionTitle, Sheet, inputClass} from "@/components/ui";
 import {api, toastError} from "@/lib/api";
 import {ago} from "@/lib/format";
@@ -18,7 +19,7 @@ export function NasSection({group}: {group: Group}) {
     const nas = data?.nas;
 
     const disconnect = async () => {
-        if (!window.confirm("NAS 연결을 끊을까요? NAS 앨범·개인 공간 모음은 더 새로 가져오지 않아요.")) return;
+        if (!(await ask({title: "NAS 연결을 끊을까요?", body: "NAS 앨범·개인 공간 모음은 더 새로 가져오지 않아요.", confirm: "끊기", danger: true}))) return;
         try { await api(`/groups/${group.id}/nas`, {method: "DELETE"}); await qc.invalidateQueries({queryKey: ["nas"]}); }
         catch (e) { toastError(e); }
     };
@@ -116,7 +117,7 @@ export function SourcesSection({group}: {group: Group}) {
         catch (e) { toastError(e); }
     };
     const remove = async (s: Source) => {
-        if (!window.confirm(`'${s.name}' 모음을 뺄까요? 가져온 사진과 그 사진이 든 포토북 칸도 지워져요. (NAS 원본은 그대로)`)) return;
+        if (!(await ask({title: `'${s.name}' 모음을 뺄까요?`, body: "가져온 사진과 그 사진이 든 포토북 칸도 지워져요.\nNAS 원본은 그대로예요.", confirm: "빼기", danger: true}))) return;
         try { await api(`/sources/${s.id}`, {method: "DELETE"}); await refresh(); } catch (e) { toastError(e); }
     };
 
@@ -230,7 +231,7 @@ export function CoverSection({group}: {group: Group}) {
     const {data} = useQuery({queryKey: ["cover", group.id], queryFn: () => api<{url: string | null}>(`/groups/${group.id}/cover-link`)});
     if (group.role !== "owner" && !data?.url) return null;
     const make = async () => {
-        if (data?.url && !window.confirm("새 주소를 만들면 지금 주소는 더 쓸 수 없어요. 바꿀까요?")) return;
+        if (data?.url && !(await ask({title: "커버 주소를 바꿀까요?", body: "새 주소를 만들면 지금 주소는 더 쓸 수 없어요.", confirm: "바꾸기"}))) return;
         try { await api(`/groups/${group.id}/cover-link`, {method: "POST"}); await qc.invalidateQueries({queryKey: ["cover"]}); }
         catch (e) { toastError(e); }
     };

@@ -5,6 +5,7 @@ import {useRouter} from "next/navigation";
 import {type FormEvent, useState} from "react";
 import toast from "react-hot-toast";
 import {LuCheck, LuCopy, LuCrown, LuDownload, LuLogOut, LuPlus, LuRefreshCw, LuUserMinus} from "react-icons/lu";
+import {ask, askText} from "@/components/dialog";
 import {useAppDownloadUrl} from "@/components/app_download";
 import {GroupForms} from "@/components/group_forms";
 import {CoverSection, NasSection, SourcesSection} from "@/components/settings_photos";
@@ -48,7 +49,7 @@ export default function SettingsPage() {
     };
 
     const newCode = async () => {
-        if (!window.confirm("새 코드를 만들면 지금 코드로는 더 들어올 수 없어요. 바꿀까요?")) return;
+        if (!(await ask({title: "초대 코드를 바꿀까요?", body: "새 코드를 만들면 지금 코드로는 더 들어올 수 없어요.", confirm: "바꾸기"}))) return;
         try { await api(`/groups/${group.id}/invite-code`, {method: "POST"}); await refresh(); } catch (e) { toastError(e); }
     };
 
@@ -64,7 +65,7 @@ export default function SettingsPage() {
 
     const removeMember = async (m: Member) => {
         const self = m.user_id === myId;
-        if (!window.confirm(self ? `'${group.name}' 그룹에서 나갈까요?` : `${m.name}님을 그룹에서 내보낼까요?`)) return;
+        if (!(await ask({title: self ? `'${group.name}' 그룹에서 나갈까요?` : `${m.name}님을 내보낼까요?`, confirm: self ? "나가기" : "내보내기", danger: true}))) return;
         try {
             await api(`/groups/${group.id}/members/${m.user_id}`, {method: "DELETE"});
             await qc.invalidateQueries();
@@ -80,7 +81,7 @@ export default function SettingsPage() {
     };
 
     const renameGroup = async () => {
-        const next = window.prompt("그룹 이름", group.name)?.trim();
+        const next = await askText({title: "그룹 이름", value: group.name, maxLength: 40});
         if (!next || next === group.name) return;
         try { await api(`/groups/${group.id}`, {method: "PATCH", body: {name: next}}); await refresh(); } catch (e) { toastError(e); }
     };
