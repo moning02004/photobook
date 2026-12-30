@@ -108,6 +108,9 @@ PARSE_SYSTEM = """너는 가족 사진첩 도우미다. 사용자의 부탁 한 
   "title": "포토북 제목 (한국어 20자 이내, 예: '2026년 10월 베스트')"}}"""
 
 
+TIME_WORDS = re.compile(r"\d|년|월|주|어제|오늘|그제|작년|올해|재작년|지난|이번|요즘|최근|봄|여름|가을|겨울|설날|추석|연말|방학")
+
+
 def parse_prompt(prompt: str, today: date | None = None) -> dict:
     today = today or datetime.now(KST).date()
     rules = parse_rules(prompt, today)
@@ -124,12 +127,13 @@ def parse_prompt(prompt: str, today: date | None = None) -> dict:
         except ValueError:
             return None
 
-    start = rules.get("start") or as_date(llm.get("start"))
-    end = rules.get("end") or as_date(llm.get("end"))
+    # AI 가 정한 날짜는 부탁에 때를 가리키는 말이 있을 때만 (없는데 '이번 달' 로 지어내는 일이 있다)
+    llm_dates = bool(TIME_WORDS.search(prompt))
+    start = rules.get("start") or (as_date(llm.get("start")) if llm_dates else None)
+    end = rules.get("end") or (as_date(llm.get("end")) if llm_dates else None)
     if start and end and end < start:
         start, end = end, start
-    if not start and not end:  # 기간이 없으면 최근 30일
-        start, end = today - timedelta(days=29), today
+    # 기간이 없으면 기간 없이 (고른 사진 모음 전체에서)
     count = rules.get("count") or llm.get("count") or DEFAULT_COUNT
     try:
         count = max(1, min(MAX_COUNT, int(count)))
@@ -148,15 +152,29 @@ def default_title(start: date | None, end: date | None) -> str:
         return f"{start.year}년 {start.month}월 베스트"  # 한 달 전부 또는 이번 달(오늘까지)
     if start and end:
         return f"{start.month}.{start.day} ~ {end.month}.{end.day} 베스트"
-    return "베스트 사진"
+    return "우리 가족 베스트"
 
 
 # ---- 2. 후보 --------------------------------------------------------------------
 
-def candidates(group_id: int, criteria: dict, source_ids: list[int] | None = None) -> list[Photo]:
+def visible(group_id: int, source_ids: list[int] | None = None):
     qs = Photo.objects.filter(group_id=group_id).exclude(key="")
-    if source_ids:
-        qs = qs.filter(source_id__in=source_ids)
+    return qs.filter(source_id__in=source_ids) if source_ids else qs
+
+
+def empty_reason(group_id: int, criteria: dict, source_ids: list[int] | None = None) -> str:
+    """후보가 없을 때: 사진이 언제부터 언제까지 있는지 알려 준다"""
+    from django.db.models import Max, Min
+    r = visible(group_id, source_ids).aggregate(first=Min("taken_at"), last=Max("taken_at"))
+    if not r["first"]:
+        return "가져온 사진이 아직 없어요. 사진 모음을 넣었다면 다 가져온 뒤에 다시 해 보세요."
+    span = f"{r['first'].astimezone(KST):%Y.%m.%d} ~ {r['last'].astimezone(KST):%Y.%m.%d}"
+    period = f"{criteria.get('start') or '처음'} ~ {criteria.get('end') or '지금'}"
+    return f"{period} 에 찍은 사진이 없어요. 사진은 {span} 에 찍혀 있어요. 기간을 바꿔 보세요."
+
+
+def candidates(group_id: int, criteria: dict, source_ids: list[int] | None = None) -> list[Photo]:
+    qs = visible(group_id, source_ids)
     if criteria.get("start"):
         qs = qs.filter(taken_at__gte=datetime.combine(date.fromisoformat(criteria["start"]), time.min, KST))
     if criteria.get("end"):

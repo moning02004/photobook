@@ -36,7 +36,7 @@ export default function NewBookPage() {
             <PageHeader back title="포토북 만들기"/>
             <form onSubmit={submit} className="px-5 pt-4">
                 <h1 className="text-[24px] font-extrabold tracking-tight text-ink leading-tight">어떤 사진을<br/>골라 드릴까요?</h1>
-                <p className="mt-2 text-[13.5px] text-ink3">기간·장 수·주제를 말로 적어 주세요. 날짜가 없으면 최근 30일, 장 수가 없으면 24장을 골라요.</p>
+                <p className="mt-2 text-[13.5px] text-ink3">기간·장 수·주제를 말로 적어 주세요. 날짜가 없으면 모든 사진에서, 장 수가 없으면 24장을 골라요.</p>
                 <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} rows={3} maxLength={300} autoFocus
                           placeholder="예: 2026년 10월 베스트 뽑아줘"
                           className="mt-4 w-full p-4 rounded-2xl bg-surface border border-line text-ink text-[16px] placeholder:text-ink4 outline-none focus:border-accent resize-none"/>

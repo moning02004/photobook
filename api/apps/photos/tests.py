@@ -177,8 +177,17 @@ class ParseTest(TestCase):
         c = curate.parse_prompt("2026년 10월 베스트 뽑아줘", self.today)
         self.assertEqual(c["title"], "2026년 10월 베스트")
         self.assertEqual(c["count"], curate.DEFAULT_COUNT)
-        c = curate.parse_prompt("좋은 사진", self.today)
-        self.assertEqual(c["end"], "2026-12-30")
+        c = curate.parse_prompt("좋은 사진", self.today)  # 날짜가 없으면 기간 없이 (모든 사진)
+        self.assertEqual((c["start"], c["end"], c["title"]), (None, None, "우리 가족 베스트"))
+
+    @override_settings(AI_PROVIDER="openai_compat", OPENAI_COMPAT_BASE_URL="http://x", OPENAI_COMPAT_MODEL="gemma4")
+    def test_ai_dates_ignored_without_time_words(self):
+        with mock.patch("apps.ai.openai_compat.chat_json", return_value={
+                "start": "2026-12-01", "end": "2026-12-30", "theme": "가족", "title": "가족"}):
+            c = curate.parse_prompt("가족 사진 베스트", self.today)
+            self.assertEqual((c["start"], c["end"]), (None, None))
+            c = curate.parse_prompt("방학 때 사진", self.today)  # 때를 가리키는 말이 있으면 AI 날짜를 쓴다
+            self.assertEqual(c["start"], "2026-12-01")
 
     @override_settings(AI_PROVIDER="openai_compat", OPENAI_COMPAT_BASE_URL="http://x", OPENAI_COMPAT_MODEL="gemma4")
     def test_ai_adds_theme_but_rules_win_dates(self):
@@ -361,6 +370,16 @@ class FlowTest(Base):
         book = Book.objects.get(id=r.json()["id"])
         self.assertEqual(book.status, Book.FAILED)
         self.assertIn("사진이 없어요", book.error)
+        self.assertIn("2026.10.01 ~ 2026.10.05", book.error)  # 사진이 있는 때를 알려 준다
+
+    def test_no_date_uses_all_photos(self):
+        for i, it in enumerate(self.fake.items):  # 몇 년 전 사진만
+            it.taken_at = datetime(2019, 5, 1 + i, tzinfo=UTC)
+        self.add_share()
+        r = self.api.post(f"/api/groups/{self.group.id}/books", {"prompt": "가족 베스트 3장"}, format="json")
+        book = Book.objects.get(id=r.json()["id"])
+        self.assertEqual(book.status, Book.DONE, book.error)
+        self.assertEqual(book.items.count(), 3)
 
     @override_settings(AI_PROVIDER="openai_compat", OPENAI_COMPAT_BASE_URL="http://x", OPENAI_COMPAT_MODEL="gemma4",
                        AI_BATCH_SIZE=2)

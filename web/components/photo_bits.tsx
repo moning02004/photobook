@@ -41,7 +41,7 @@ export function BookCard({b}: {b: Book}) {
                     <span className="block text-[14px] font-extrabold leading-tight line-clamp-2">{b.title}</span>
                     <span className="block text-[11.5px] opacity-80 mt-0.5">
                         {b.status === "done" ? `${b.item_count ?? 0}장` : b.status === "failed" ? "실패" : "고르는 중"}
-                        {c ? ` · ${periodText(c.start, c.end)}` : ""}{b.auto ? " · 자동" : ""}
+                        {c && periodText(c.start, c.end) ? ` · ${periodText(c.start, c.end)}` : ""}{b.auto ? " · 자동" : ""}
                     </span>
                 </span>
             </span>

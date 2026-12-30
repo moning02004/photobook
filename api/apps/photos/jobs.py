@@ -64,7 +64,7 @@ def run_book(book_id: int) -> None:
             sync.sync(sid)
         pool = curate.candidates(book.group_id, book.criteria, source_ids)
         if not pool:
-            raise CurateError("그 기간에 찍은 사진이 없어요. 기간이나 사진 모음을 바꿔 보세요.")
+            raise CurateError(curate.empty_reason(book.group_id, book.criteria, source_ids))
         if ai.enabled():
             curate.score(pool, progress)
         progress("고르는 중")
