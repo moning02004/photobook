@@ -1,13 +1,13 @@
 {
   "expo": {
-    "name": "술고래",
+    "name": "포토북",
     "slug": "photobook",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "scheme": "photobook",
     "userInterfaceStyle": "automatic",
-    "backgroundColor": "#0A0E1C",
+    "backgroundColor": "#0E1211",
     "ios": {
       "bundleIdentifier": "app.photobook",
       "supportsTablet": false
@@ -15,13 +15,12 @@
     "android": {
       "package": "app.photobook",
       "adaptiveIcon": {
-        "backgroundColor": "#2A1638",
+        "backgroundColor": "#1D3B35",
         "foregroundImage": "./assets/icon-foreground.png",
         "monochromeImage": "./assets/icon-monochrome.png"
       },
       "permissions": [
-        "android.permission.REQUEST_INSTALL_PACKAGES",
-        "android.permission.CAMERA"
+        "android.permission.REQUEST_INSTALL_PACKAGES"
       ],
       "predictiveBackGestureEnabled": false
     },
@@ -30,7 +29,7 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#0A0E1C",
+          "backgroundColor": "#0E1211",
           "image": "./assets/splash-icon.png",
           "imageWidth": 140
         }

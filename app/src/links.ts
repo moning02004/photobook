@@ -23,20 +23,20 @@ export function originOf(url: string): string | null {
   return `${scheme}://${host}`;
 }
 
-/** 웹뷰 안에서 그대로 다녀도 되는 주소: 술고래 웹과 같은 곳(origin)만 */
+/** 웹뷰 안에서 그대로 다녀도 되는 주소: 포토북 웹과 같은 곳(origin)만 */
 export function sameOrigin(url: string, base: string): boolean {
   const a = originOf(url);
   return !!a && a === originOf(base);
 }
 
-/** 통합 로그인 시작 주소 (API /auth/oidc/start) — 여기서부터 술고래 웹으로 돌아올 때까지는 IdP 로그인 화면도 앱 안에서 연다 */
+/** 통합 로그인 시작 주소 (API /auth/oidc/start) — 여기서부터 포토북 웹으로 돌아올 때까지는 IdP 로그인 화면도 앱 안에서 연다 */
 export function isAuthStart(url: string): boolean {
   return /^https?:\/\/[^/?#]+(\/[^?#]*)?\/auth\/oidc\/start([?#]|$)/i.test(url ?? '');
 }
 
 /**
  * 웹뷰가 열려는 주소를 어떻게 할지: 안에서(inside) / 바깥 브라우저·다른 앱(outside) / 막기(block).
- * signingIn = 통합 로그인 중(isAuthStart 를 지난 뒤 술고래 웹으로 돌아오기 전) — 그동안은 http(s) 를 앱 안에서 (쿠키가 앱에 남게)
+ * signingIn = 통합 로그인 중(isAuthStart 를 지난 뒤 포토북 웹으로 돌아오기 전) — 그동안은 http(s) 를 앱 안에서 (쿠키가 앱에 남게)
  */
 export function routeRequest(url: string, base: string, signingIn = false): 'inside' | 'outside' | 'block' {
   if (sameOrigin(url, base)) return 'inside';
@@ -47,8 +47,8 @@ export function routeRequest(url: string, base: string, signingIn = false): 'ins
 }
 
 /**
- * 앱 주소(photobook://…) → 술고래 웹에서 열 경로. 호스트는 절대 받지 않는다 (다른 사이트를 열게 하지 않음).
- *  photobook://open → '/'(그냥 앱 열기) · photobook://drinks/12 → '/drinks/12' · photobook:///home?x=1 → '/home?x=1'
+ * 앱 주소(photobook://…) → 포토북 웹에서 열 경로. 호스트는 절대 받지 않는다 (다른 사이트를 열게 하지 않음).
+ *  photobook://open → '/'(그냥 앱 열기) · photobook://books/12 → '/books/12' · photobook:///home?x=1 → '/home?x=1'
  */
 export function deepLinkPath(url: string, scheme = 'photobook'): string | null {
   const prefix = `${scheme}://`;
@@ -61,7 +61,7 @@ export function deepLinkPath(url: string, scheme = 'photobook'): string | null {
 }
 
 /** 하단 메뉴가 보이는 탭 첫 화면 (web/components/bottom_bar.tsx) — 여기서 뒤로는 웹 뒤로가 아니라 '한 번 더 누르면 앱이 닫혀요' (투게더와 같음) */
-export const TAB_ROOTS = ['/home', '/drinks', '/recommend', '/settings'];
+export const TAB_ROOTS = ['/home', '/photos', '/books', '/settings'];
 export const START_PATH = '/home'; // 로그인 안 했으면 웹이 /login 으로 보낸다 (소개 화면은 건너뜀)
 
 export function isTabRoot(url: string, base: string): boolean {

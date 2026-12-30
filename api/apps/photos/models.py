@@ -100,6 +100,8 @@ class Book(models.Model):
     model = models.CharField(max_length=80, blank=True)
     auto = models.BooleanField(default=False)  # 매주 자동으로 만든 '이번 주 베스트'
     created_at = models.DateTimeField(auto_now_add=True)
+    # 마지막으로 고르기를 시작한 때 (다시 고르기 포함) — 멈춘 일 찾기에 쓴다
+    started_at = models.DateTimeField(null=True, blank=True)
     finished_at = models.DateTimeField(null=True, blank=True)
     # 내보낸 곳
     nas_album_id = models.BigIntegerField(null=True, blank=True)

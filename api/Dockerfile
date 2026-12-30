@@ -15,7 +15,7 @@ RUN --mount=type=cache,target=/root/.cache/pip pip install -r requirements.txt
 
 COPY . .
 # 관리자 화면 정적 파일 (빌드 때 한 번, 값은 아무거나)
-RUN DJANGO_SECRET_KEY=build DATABASE_URL=postgres://u:p@localhost/db STORAGE_BACKEND=local \
+RUN DJANGO_SECRET_KEY=build DATABASE_URL=postgres://u:p@localhost/db STORAGE_BACKEND=local FIELD_ENCRYPTION_KEYS=build \
     python manage.py collectstatic --noinput -v 0
 
 RUN useradd --uid 10001 --no-create-home app && chown -R app /app

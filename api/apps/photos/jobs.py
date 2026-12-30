@@ -12,6 +12,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from django.db import close_old_connections, transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from apps import ai
@@ -52,7 +53,7 @@ def run_book(book_id: int) -> None:
         Book.objects.filter(id=book_id).update(progress=text[:80])
 
     try:
-        Book.objects.filter(id=book_id).update(status=Book.RUNNING, progress="부탁 읽는 중", error="")
+        Book.objects.filter(id=book_id).update(status=Book.RUNNING, progress="부탁 읽는 중", error="", started_at=timezone.now())
         source_ids = list(book.sources.values_list("id", flat=True))
         if not book.criteria:
             book.criteria = curate.parse_prompt(book.prompt)
@@ -95,7 +96,8 @@ def _notify_book(book: Book) -> None:
 def fail_stale() -> None:
     """프로세스가 내려가 멈춘 일 정리 (요청 때마다 가볍게 부른다)"""
     cutoff = timezone.now() - STALE_AFTER
-    Book.objects.filter(status__in=[Book.PENDING, Book.RUNNING], created_at__lt=cutoff).update(
+    Book.objects.filter(status__in=[Book.PENDING, Book.RUNNING]).filter(
+        Q(started_at__lt=cutoff) | Q(started_at__isnull=True, created_at__lt=cutoff)).update(
         status=Book.FAILED, error="너무 오래 걸려 멈췄어요. 다시 해 주세요.", progress="")
     Export.objects.filter(status__in=[Book.PENDING, Book.RUNNING], created_at__lt=cutoff).update(
         status=Book.FAILED, error="너무 오래 걸려 멈췄어요. 다시 해 주세요.", progress="")

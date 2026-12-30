@@ -1,4 +1,4 @@
-# 술고래 안드로이드 APK (웹을 감싼 겉껍질 앱) (Expo 계정·EAS 없이 GitHub 러너에서 직접: expo prebuild → gradle). 투게더와 같은 방식.
+# 포토북 안드로이드 APK (웹을 감싼 겉껍질 앱) (Expo 계정·EAS 없이 GitHub 러너에서 직접: expo prebuild → gradle). 투게더와 같은 방식.
 #  - main 에 푸시하면(app/ 가 바뀌었을 때만) 빌드하고 GitHub Release 'app-v{날짜}-{번호}' 를 만든다. 손으로도 돌릴 수 있다.
 #    서버 릴리스(release.yaml)는 app/ 만 바뀐 푸시를 건너뛰고 태그 번호를 셀 때 'app-' 태그를 세지 않는다.
 #    'Latest' 표시는 서버 릴리스에 남겨 둔다(make_latest: false).
@@ -145,7 +145,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.TAG }}
-          name: 술고래 앱 ${{ env.TAG }}
+          name: 포토북 앱 ${{ env.TAG }}
           target_commitish: ${{ github.sha }}
           body: ${{ github.event.head_commit.message }}
           make_latest: false
@@ -173,8 +173,8 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: app-latest
-          name: 술고래 앱 (최신)
-          body: "늘 최신 술고래 안드로이드 앱이에요. 이번 버전: ${{ env.TAG }}"
+          name: 포토북 앱 (최신)
+          body: "늘 최신 포토북 안드로이드 앱이에요. 이번 버전: ${{ env.TAG }}"
           make_latest: false
           overwrite_files: true
           files: |

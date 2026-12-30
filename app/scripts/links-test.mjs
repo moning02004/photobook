@@ -26,7 +26,7 @@ assert.ok(!sameOrigin('https://a.example:3004/', 'https://a.example:3003'));
 
 // 웹뷰 요청
 const base = 'https://a.example:3003';
-assert.equal(routeRequest('https://a.example:3003/drinks/1', base), 'inside');
+assert.equal(routeRequest('https://a.example:3003/books/1', base), 'inside');
 assert.equal(routeRequest('about:blank', base), 'inside');
 assert.equal(routeRequest('https://map.naver.com/p/entry/place/1', base), 'outside');
 assert.equal(routeRequest('tel:0212345678', base), 'outside');
@@ -47,7 +47,7 @@ assert.equal(routeRequest('javascript:alert(1)', base, true), 'block');
 // 앱 주소
 assert.equal(deepLinkPath('photobook://open'), '/');
 assert.equal(deepLinkPath('photobook://'), '/');
-assert.equal(deepLinkPath('photobook://drinks/12'), '/drinks/12');
+assert.equal(deepLinkPath('photobook://books/12'), '/books/12');
 assert.equal(deepLinkPath('photobook:///home?x=1'), '/home?x=1');
 assert.equal(deepLinkPath('PHOTOBOOK://open/stats'), '/stats');
 assert.equal(deepLinkPath('photobook:////evil.com'), null);
@@ -55,10 +55,10 @@ assert.equal(deepLinkPath('https://evil.com'), null);
 assert.equal(deepLinkPath('photobook://x\\y'), null);
 
 // 탭 첫 화면 (뒤로 = 앱 닫기 안내)
-for (const u of ['https://a.example/home', 'https://a.example/recommend/', 'https://a.example/drinks?x=1', 'https://a.example/settings', 'https://a.example/', 'https://a.example/login']) {
+for (const u of ['https://a.example/home', 'https://a.example/photos/', 'https://a.example/books?x=1', 'https://a.example/settings', 'https://a.example/', 'https://a.example/login']) {
   assert.ok(isTabRoot(u, 'https://a.example'), u);
 }
-for (const u of ['https://a.example/drinks/12', 'https://a.example/stats', 'https://a.example/drinks/add', 'https://a.example/guides', 'https://b.example/home']) {
+for (const u of ['https://a.example/books/12', 'https://a.example/photos/3/edit', 'https://a.example/books/new', 'https://a.example/guides', 'https://b.example/home']) {
   assert.ok(!isTabRoot(u, 'https://a.example'), u);
 }
 assert.ok(isTabRoot('https://a.example/mb/home', 'https://a.example/mb'));

@@ -27,7 +27,7 @@ export function resolveTheme(choice: ThemeChoice): Theme {
     return choice === "dark" || (choice === "system" && systemDark()) ? "dark" : "light";
 }
 
-/** html[data-theme]·상태바 색을 맞추고, 술고래 앱이면 앱 상태바도 맞춰 달라고 알린다 */
+/** html[data-theme]·상태바 색을 맞추고, 포토북 앱이면 앱 상태바도 맞춰 달라고 알린다 */
 export function applyTheme(choice: ThemeChoice = themeChoice()) {
     const theme = resolveTheme(choice);
     document.documentElement.dataset.theme = theme;

@@ -4,7 +4,7 @@ import {useRouter} from "next/navigation";
 import {type FormEvent, useEffect, useState} from "react";
 import {LuKeyRound} from "react-icons/lu";
 import {AppDownloadLink} from "@/components/app_download";
-import {WhaleMark} from "@/components/brand";
+import {BookMark} from "@/components/brand";
 import {Button, Field, Loading, inputClass} from "@/components/ui";
 import {ApiError, api, refreshToken} from "@/lib/api";
 import {useAuth} from "@/lib/auth";
@@ -19,7 +19,7 @@ const SSO_ERRORS: Record<string, string> = {
     denied: "로그인을 취소했어요.",
     invalid: "로그인 정보를 확인하지 못했어요.",
     inactive: "사용할 수 없는 계정이에요. 관리자에게 물어봐 주세요.",
-    no_account: "술고래에 이어진 계정이 없어요. 관리자에게 물어봐 주세요.",
+    no_account: "포토북에 이어진 계정이 없어요. 관리자에게 물어봐 주세요.",
     failed: "통합 로그인에 실패했어요.",
 };
 
@@ -78,12 +78,12 @@ export default function LoginPage() {
             <div className="w-full max-w-[420px] mx-auto px-6 pt-[calc(var(--safe-top)+64px)] pb-10 flex-1 flex flex-col">
                 <div className="text-center mb-10">
                     <div className="mx-auto w-20 h-20 rounded-[26px] hero-card flex items-center justify-center text-ink
-                                    shadow-[0_18px_50px_-12px_rgba(142,31,58,.7)]">
-                        <WhaleMark size={50}/>
+                                    shadow-[0_18px_50px_-12px_rgba(46,107,90,.7)]">
+                        <BookMark size={50}/>
                     </div>
-                    <h1 className="mt-6 text-[30px] font-extrabold tracking-tight text-ink">술고래</h1>
+                    <h1 className="mt-6 text-[30px] font-extrabold tracking-tight text-ink">포토북</h1>
                     <p className="mt-2 text-[14.5px] text-ink3 leading-relaxed">
-                        사진 한 장이면 어떤 술인지 알려 드려요.<br/>오늘 마신 술, 가족과 함께 남겨요.
+                        NAS 에 쌓인 가족 사진에서<br/>AI 가 베스트를 골라 포토북을 만들어요.
                     </p>
                 </div>
 

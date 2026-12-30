@@ -22,5 +22,5 @@ export default function Entry() {
         })();
         return () => { alive = false; };
     }, [router]);
-    return <main className="mood flex-1 flex"><Loading label="캐비넷 여는 중"/></main>;
+    return <main className="mood flex-1 flex"><Loading label="앨범 여는 중"/></main>;
 }

@@ -1,7 +1,7 @@
 """통합 로그인 (OpenID Connect, Authorization Code + PKCE). Authentik·Keycloak 등 표준 OIDC IdP 면 된다.
 
 흐름: 웹 '통합 로그인' → GET /auth/oidc/start → IdP 로그인 → GET /auth/oidc/callback
-     → id_token 서명·발급자·대상·nonce 확인 → 술고래 사용자 찾기/잇기/만들기
+     → id_token 서명·발급자·대상·nonce 확인 → 포토북 사용자 찾기/잇기/만들기
      → 아이디·비밀번호 로그인과 같은 refresh 쿠키를 주고 웹(/home)으로 돌려보낸다. 웹은 켤 때 그 쿠키로 로그인한다.
      웹과 API 가 같은 주소(/api)라 돌려보낼 곳은 같은 주소의 경로다 (먹보기 apps/sso/oidc.py 를 옮겨 옴).
 

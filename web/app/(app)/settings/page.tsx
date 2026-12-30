@@ -7,6 +7,7 @@ import toast from "react-hot-toast";
 import {LuCheck, LuCopy, LuCrown, LuDownload, LuLogOut, LuPlus, LuRefreshCw, LuUserMinus} from "react-icons/lu";
 import {useAppDownloadUrl} from "@/components/app_download";
 import {GroupForms} from "@/components/group_forms";
+import {CoverSection, NasSection, SourcesSection} from "@/components/settings_photos";
 import {Button, Card, Field, PageHeader, SectionTitle, Sheet, inputClass} from "@/components/ui";
 import {api, logout, toastError} from "@/lib/api";
 import {useAuth} from "@/lib/auth";
@@ -37,7 +38,7 @@ export default function SettingsPage() {
 
     const copyCode = async () => {
         if (!group.invite_code) return;
-        const text = `술고래 '${group.name}' 그룹 초대 코드: ${group.invite_code}\n${window.location.origin}`;
+        const text = `포토북 '${group.name}' 그룹 초대 코드: ${group.invite_code}\n${window.location.origin}`;
         try {
             if (navigator.share) await navigator.share({text});
             else await navigator.clipboard.writeText(text);
@@ -162,6 +163,10 @@ export default function SettingsPage() {
                 ) : null}
             </Card>
 
+            <SourcesSection group={group}/>
+            <NasSection group={group}/>
+            <CoverSection group={group}/>
+
             <SectionTitle>내 그룹</SectionTitle>
             <Card className="p-2" >
                 <div id="groups">
@@ -201,14 +206,14 @@ export default function SettingsPage() {
             </Card>
             {!app && downloadUrl ? (
                 <a href={downloadUrl}
-                   className="mt-4 flex items-center gap-3.5 rounded-3xl hero-card p-4 shadow-[0_16px_40px_-18px_rgba(142,31,58,.8)]
+                   className="mt-4 flex items-center gap-3.5 rounded-3xl hero-card p-4 shadow-[0_16px_40px_-18px_rgba(122,63,42,.8)]
                               active:scale-[0.99] transition-transform">
                     <span className="w-12 h-12 rounded-2xl bg-accent text-on-accent flex items-center justify-center shrink-0">
                         <LuDownload size={22}/>
                     </span>
                     <span className="flex-1 min-w-0">
                         <span className="block text-[15px] font-bold text-ink">안드로이드 앱 받기</span>
-                        <span className="block text-[12.5px] text-ink2 mt-0.5">사진 찍기가 빠르고 새 버전도 알아서 받아요</span>
+                        <span className="block text-[12.5px] text-ink2 mt-0.5">새 사진 알림을 받고 새 버전도 알아서 받아요</span>
                     </span>
                 </a>
             ) : null}
@@ -226,11 +231,11 @@ export default function SettingsPage() {
 
 const THEMES: {key: ThemeChoice; label: string; hint: string}[] = [
     {key: "light", label: "라이트", hint: "기본"},
-    {key: "dark", label: "다크", hint: "어두운 바"},
+    {key: "dark", label: "다크", hint: "암실"},
     {key: "system", label: "기기 설정", hint: "따라가기"},
 ];
 
-/** 테마 고르기: 작은 화면 그림 + 이름. 라이트도 메뉴·요약 카드는 바 조명 색 그대로다 */
+/** 테마 고르기: 작은 화면 그림 + 이름. 라이트도 메뉴·요약 카드는 암실 색 그대로다 */
 function ThemePicker() {
     const choice = useThemeChoice();
     return (
@@ -255,11 +260,11 @@ function ThemePicker() {
 
 function ThemeSwatch({kind}: {kind: ThemeChoice}) {
     const half = (theme: "light" | "dark") => (
-        <span className={`flex-1 flex flex-col gap-1 p-1.5 ${theme === "dark" ? "bg-[#0A0E1C]" : "bg-[#F3EEE7]"}`}>
-            <span className="h-4 rounded-md" style={{background: "linear-gradient(140deg,#1A2350,#2A1638 55%,#4A1328)"}}/>
-            <span className={`h-2 rounded ${theme === "dark" ? "bg-[#121935]" : "bg-[#FFFDFA]"}`}/>
-            <span className={`h-2 w-2/3 rounded ${theme === "dark" ? "bg-[#121935]" : "bg-[#FFFDFA]"}`}/>
-            <span className="mt-auto h-2 rounded-full bg-[#0E1328]"/>
+        <span className={`flex-1 flex flex-col gap-1 p-1.5 ${theme === "dark" ? "bg-[#0E1211]" : "bg-[#F4F1EA]"}`}>
+            <span className="h-4 rounded-md" style={{background: "linear-gradient(140deg,#1D3B35,#3A3046 55%,#7A3F2A)"}}/>
+            <span className={`h-2 rounded ${theme === "dark" ? "bg-[#161C1B]" : "bg-[#FFFEFB]"}`}/>
+            <span className={`h-2 w-2/3 rounded ${theme === "dark" ? "bg-[#161C1B]" : "bg-[#FFFEFB]"}`}/>
+            <span className="mt-auto h-2 rounded-full bg-[#121816]"/>
         </span>
     );
     return (

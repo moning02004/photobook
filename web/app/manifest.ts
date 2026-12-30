@@ -2,9 +2,9 @@ import type {MetadataRoute} from "next";
 
 export default function manifest(): MetadataRoute.Manifest {
     return {
-        name: "술고래",
-        short_name: "술고래",
-        description: "사진 한 장으로 술을 알아보고 가족과 기록하는 캐비넷",
+        name: "포토북",
+        short_name: "포토북",
+        description: "NAS 사진에서 AI 가 베스트를 골라 만드는 가족 포토북",
         start_url: "/home",
         display: "standalone",
         background_color: "#F3EEE7",

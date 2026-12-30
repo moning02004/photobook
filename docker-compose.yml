@@ -1,4 +1,4 @@
-# 술고래: api + web. DB 와 사진 저장소는 바깥 것을 쓴다 (.env).
+# 포토북: api + web + scheduler. DB 와 사진 저장소는 바깥 것을 쓴다 (.env).
 #   cp .env.example .env && vi .env
 #   docker compose pull && docker compose up -d
 #
@@ -24,6 +24,18 @@ services:
       timeout: 5s
       start_period: 30s
       retries: 3
+
+  # 15분마다: 새 사진 확인 · 월요일 주간 베스트 · 정리 (python manage.py tick)
+  scheduler:
+    image: ${PHOTOBOOK_IMAGE:-ghcr.io/moning02004}/photobook-api:${PHOTOBOOK_TAG:-latest}
+    env_file: .env
+    environment:
+      RUN_MIGRATIONS: "0"
+    command: ["sh", "-c", "while true; do python manage.py tick; sleep 900; done"]
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
 
   web:
     image: ${PHOTOBOOK_IMAGE:-ghcr.io/moning02004}/photobook-web:${PHOTOBOOK_TAG:-latest}

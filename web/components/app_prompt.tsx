@@ -2,11 +2,11 @@
 
 // 안드로이드 브라우저로 열었을 때 '앱으로 열기' 한 번 묻기.
 // 앱이 깔려 있으면 intent:// 로 앱이 지금 화면 그대로 열리고, 없으면 APK 받기로 간다.
-// - 술고래 앱 안(UA PhotobookApp)·투게더 연결 앱 웹뷰(투게더가 직접 앱/웹뷰를 고른다)에서는 묻지 않는다
+// - 포토북 앱 안(UA PhotobookApp)·투게더 연결 앱 웹뷰(투게더가 직접 앱/웹뷰를 고른다)에서는 묻지 않는다
 // - '웹으로 계속'을 누르면 이 기기에서 7일 동안 다시 묻지 않는다
 import {usePathname} from "next/navigation";
 import {useEffect, useState} from "react";
-import {WhaleMark} from "@/components/brand";
+import {BookMark} from "@/components/brand";
 import {inOwnApp, isAndroid, openInAppUrl} from "@/lib/native";
 import {inTogetherApp} from "@/lib/sso_auto";
 
@@ -41,10 +41,10 @@ export function AppPrompt() {
             <div className="w-full max-w-[520px] night rounded-3xl bg-surface border border-line p-4 shadow-[0_18px_44px_rgba(10,14,28,.45)]">
                 <div className="flex items-center gap-3">
                     <span className="w-12 h-12 rounded-2xl bg-accent text-on-accent flex items-center justify-center">
-                        <WhaleMark size={30}/>
+                        <BookMark size={30}/>
                     </span>
                     <div className="flex-1 min-w-0">
-                        <p className="text-[15px] font-bold text-ink">술고래 앱으로 열기</p>
+                        <p className="text-[15px] font-bold text-ink">포토북 앱으로 열기</p>
                         <p className="text-[12.5px] text-ink3">앱이 있으면 바로 열고, 없으면 받을 수 있어요.</p>
                     </div>
                 </div>

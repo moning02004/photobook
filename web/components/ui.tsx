@@ -3,12 +3,10 @@
 import {type ButtonHTMLAttributes, type ReactNode, useEffect} from "react";
 import {LuChevronLeft, LuX} from "react-icons/lu";
 import {useRouter} from "next/navigation";
-import type {PriceVerdict, Rating} from "@/lib/types";
-import {ratingOf, verdictLabel, verdictTone} from "@/lib/format";
 
 type Variant = "primary" | "secondary" | "ghost" | "danger";
 const VARIANTS: Record<Variant, string> = {
-    primary: "bg-accent text-on-accent sm:hover:bg-accent-hover shadow-[0_8px_24px_-10px_rgba(142,31,58,.8)]",
+    primary: "bg-accent text-on-accent sm:hover:bg-accent-hover shadow-[0_8px_24px_-10px_rgba(46,107,90,.8)]",
     secondary: "bg-fill text-ink sm:hover:bg-fill-hover",
     ghost: "text-ink3 sm:hover:bg-fill",
     danger: "bg-bad-soft text-bad sm:hover:brightness-110",
@@ -55,25 +53,6 @@ export function Chip({active, children, onClick, className = ""}:
                             ${active ? "bg-ink text-bg" : "bg-fill text-ink2 sm:hover:bg-fill-hover"} ${className}`}>
             {children}
         </button>
-    );
-}
-
-export function RatingBadge({rating, size = "md"}: {rating: Rating; size?: "sm" | "md"}) {
-    const r = ratingOf(rating);
-    return (
-        <span className={`inline-flex items-center gap-1 rounded-full font-bold ${r.tone}
-                          ${size === "sm" ? "h-6 px-2 text-[11.5px]" : "h-7 px-2.5 text-[12.5px]"}`}>
-            <span aria-hidden>{r.emoji}</span>{r.label}
-        </span>
-    );
-}
-
-export function VerdictBadge({verdict}: {verdict: PriceVerdict}) {
-    return (
-        <span title={verdict.message}
-              className={`inline-flex items-center h-6 px-2 rounded-full text-[11.5px] font-bold ${verdictTone[verdict.level]}`}>
-            {verdictLabel[verdict.level]}{verdict.level !== "fair" ? ` ${Math.abs(verdict.diff_pct)}%` : ""}
-        </span>
     );
 }
 
@@ -161,10 +140,20 @@ export function Loading({label = "불러오는 중"}: {label?: string}) {
 export function Empty({title, desc, action}: {title: string; desc?: string; action?: ReactNode}) {
     return (
         <div className="py-12 px-6 text-center">
-            <div className="text-4xl mb-3" aria-hidden>🫗</div>
+            <div className="text-4xl mb-3" aria-hidden>🖼️</div>
             <p className="text-[15px] font-bold text-ink">{title}</p>
             {desc ? <p className="text-[13px] text-ink3 mt-1.5 leading-relaxed">{desc}</p> : null}
             {action ? <div className="mt-5">{action}</div> : null}
+        </div>
+    );
+}
+
+/** 진행 중 표시: 점 세 개가 차례로 밝아지는 작은 막대 + 글 */
+export function Progress({text}: {text: string}) {
+    return (
+        <div className="flex items-center gap-3 text-[13.5px] text-ink2" role="status">
+            <Spinner className="!w-4 !h-4 text-accent-text"/>
+            <span>{text}</span>
         </div>
     );
 }

@@ -19,19 +19,18 @@ data:
   STORAGE_BACKEND: "s3"
   STORAGE_PROXY: "1"
   S3_PREFIX: "photobook"
-  # AI (사진 분석·추천): openai_compat = 맥 스튜디오 Ollama 같은 OpenAI 호환 서버 · anthropic · none
+  # AI (사진 고르기): openai_compat = 집의 Ollama 같은 OpenAI 호환 서버 · none
   AI_PROVIDER: "openai_compat"
-  # 파드에서 닿는 Ollama 주소 (맥에서 OLLAMA_HOST=0.0.0.0 으로 띄운다). 모델은 ollama list 의 이름 (사진까지면 비전 모델)
+  # 파드에서 닿는 Ollama 주소 (맥에서 OLLAMA_HOST=0.0.0.0 으로 띄운다). 모델은 ollama list 의 비전 모델 이름
   OPENAI_COMPAT_BASE_URL: "http://192.168.0.10:11434/v1"
-  OPENAI_COMPAT_MODEL: "gemma3:27b"
+  OPENAI_COMPAT_MODEL: "gemma4"
   AI_TIMEOUT_SECONDS: "300"
-  # 아래는 AI_PROVIDER=anthropic 일 때만
-  ANTHROPIC_MODEL: "claude-opus-5-5"
-  AI_EFFORT: "medium"
-  BOTTLE_LOOKUP: "1"
+  AI_BATCH_SIZE: "6"
+  AI_MAX_CANDIDATES: "240"
+  # 시놀로지
+  SYNOLOGY_VERIFY_SSL: "1"
+  SYNC_INTERVAL_MINUTES: "60"
   TOGETHER_NOTIFY_URL: ""   # 키(TOGETHER_NOTIFY_KEY)는 Secret 에
-  AI_WEB_SEARCH_MAX_USES: "5"
-  ANTHROPIC_FALLBACKS: "default"
   # 웹이 쓰는 값 (앱으로 열기·App Links)
   APP_DOWNLOAD_URL: "https://github.com/moning02004/photobook/releases/download/app-latest/photobook.apk"
   ANDROID_PACKAGE: "app.photobook"

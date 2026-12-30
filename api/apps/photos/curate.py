@@ -24,6 +24,7 @@ log = logging.getLogger(__name__)
 KST = ZoneInfo("Asia/Seoul")
 DEFAULT_COUNT = 24
 MAX_COUNT = 100
+WEEKS = ["첫", "둘", "셋", "넷", "다섯"]
 SEASONS = {"봄": (3, 5), "여름": (6, 8), "가을": (9, 11), "겨울": (12, 2)}
 
 
@@ -53,6 +54,16 @@ def parse_rules(prompt: str, today: date) -> dict:
     if (m := re.search(r"(20\d{2})[./-](\d{1,2})[./-](\d{1,2})[~∼-](?:(20\d{2})[./-])?(\d{1,2})[./-](\d{1,2})", p)):
         y2 = int(m.group(4) or m.group(1))
         out["start"], out["end"] = date(int(m.group(1)), int(m.group(2)), int(m.group(3))), date(y2, int(m.group(5)), int(m.group(6)))
+    elif (m := re.search(r"(\d{1,2})월(첫|둘|셋|넷|다섯|마지막)째?주", p)) and 1 <= int(m.group(1)) <= 12:
+        mo = int(m.group(1))
+        y = year or (today.year if mo <= today.month else today.year - 1)
+        first, last = _month_range(y, mo)
+        if m.group(2) == "마지막":
+            out["start"], out["end"] = last - timedelta(days=6), last
+        else:  # 1일부터 7일씩 (첫 주 = 1~7일)
+            k = WEEKS.index(m.group(2))
+            out["start"] = first + timedelta(days=7 * k)
+            out["end"] = min(last, out["start"] + timedelta(days=6))
     elif (m := re.search(r"(\d{1,2})월(\d{1,2})일?[~∼-](?:(\d{1,2})월)?(\d{1,2})일", p)):
         y = year or today.year
         out["start"] = date(y, int(m.group(1)), int(m.group(2)))
@@ -133,8 +144,8 @@ def parse_prompt(prompt: str, today: date | None = None) -> dict:
 
 
 def default_title(start: date | None, end: date | None) -> str:
-    if start and end and start.day == 1 and (end + timedelta(days=1)).day == 1 and start.month == end.month:
-        return f"{start.year}년 {start.month}월 베스트"
+    if start and end and start.day == 1 and start.month == end.month and start.year == end.year:
+        return f"{start.year}년 {start.month}월 베스트"  # 한 달 전부 또는 이번 달(오늘까지)
     if start and end:
         return f"{start.month}.{start.day} ~ {end.month}.{end.day} 베스트"
     return "베스트 사진"

@@ -1,4 +1,4 @@
-// 어디서 열렸나: 술고래 안드로이드 앱(app/App.tsx, UA PhotobookApp/…), 투게더 연결 앱 웹뷰(UA TogetherApp/…), 브라우저.
+// 어디서 열렸나: 포토북 안드로이드 앱(app/App.tsx, UA PhotobookApp/…), 투게더 연결 앱 웹뷰(UA TogetherApp/…), 브라우저.
 // 앱은 페이지마다 window.PhotobookApp = {version, code, canUpdate} 를 넣고, 웹 → 앱은 ReactNativeWebView.postMessage.
 
 export type NativeAppInfo = {version: string; code: number; canUpdate: boolean}

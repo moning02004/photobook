@@ -1,6 +1,6 @@
 "use client";
 
-// 웹(브라우저·투게더 연결 앱)에서 안드로이드 앱 APK 받기. 술고래 앱 안과 아이폰에서는 보이지 않는다.
+// 웹(브라우저·투게더 연결 앱)에서 안드로이드 앱 APK 받기. 포토북 앱 안과 아이폰에서는 보이지 않는다.
 // 주소는 /config.json 의 appDownloadUrl (기본: GitHub 'app-latest' 릴리스의 photobook.apk)
 import {useEffect, useState} from "react";
 import {LuDownload} from "react-icons/lu";

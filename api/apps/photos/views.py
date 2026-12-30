@@ -477,7 +477,7 @@ class BookRetryView(APIView):
             b.criteria = {}
         with transaction.atomic():
             Book.objects.filter(id=b.id).update(status=Book.PENDING, error="", progress="", prompt=b.prompt,
-                                                criteria=b.criteria, created_at=b.created_at)
+                                                criteria=b.criteria, started_at=timezone.now())
             jobs.submit(jobs.run_book, b.id)
         return Response(status=202)
 

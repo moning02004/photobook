@@ -3,7 +3,7 @@
 # 한 호스트에서 /api 는 API, 나머지는 웹 (API 의 모든 주소가 /api/ 아래에 있다).
 #
 # 앞단 nginx 에서 챙길 것:
-#   client_max_body_size 30m;            # 사진 올리기
+#   client_max_body_size 70m;            # 사진 원본 여러 장 올리기
 #   proxy_read_timeout 120s;
 #   proxy_set_header Host $host;
 #   proxy_set_header X-Forwarded-Proto $scheme;

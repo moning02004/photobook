@@ -8,11 +8,11 @@ import {WebUpdate} from "@/components/web_update";
 import {THEME_BOOT, THEME_COLOR} from "@/lib/theme_boot";
 
 export const metadata: Metadata = {
-    title: "술고래 — 우리 집 술 기록",
-    description: "사진 한 장으로 술을 알아보고, 가족과 마신 술을 기록하는 캐비넷",
+    title: "포토북 — 우리 가족 베스트 사진",
+    description: "시놀로지 NAS 사진에서 AI 가 베스트를 골라 포토북을 만들어요",
     manifest: "/manifest.webmanifest",
     icons: {icon: "/icon.svg", apple: "/icon.svg"},
-    appleWebApp: {title: "술고래", statusBarStyle: "default"},
+    appleWebApp: {title: "포토북", statusBarStyle: "default"},
 };
 
 export const viewport: Viewport = {

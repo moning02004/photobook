@@ -7,7 +7,7 @@ import type {NextRequest} from "next/server";
 export const dynamic = "force-dynamic";
 
 const API = (process.env.API_INTERNAL_URL || "http://localhost:8000").replace(/\/+$/, "");
-const MAX_BODY = 26 * 1024 * 1024;
+const MAX_BODY = 64 * 1024 * 1024;
 const DROP_REQUEST = ["connection", "keep-alive", "transfer-encoding", "upgrade", "proxy-connection", "te", "trailer",
     "host", "content-length", "accept-encoding"];
 const DROP_RESPONSE = ["connection", "keep-alive", "transfer-encoding", "content-encoding", "content-length",
@@ -22,7 +22,7 @@ async function proxy(req: NextRequest): Promise<Response> {
 
     const init: RequestInit = {method: req.method, headers, redirect: "manual"};
     if (req.method !== "GET" && req.method !== "HEAD") {
-        // 길이를 알려 주며 보낸다 (chunked 요청을 못 받는 서버가 있다). 사진은 앱에서 줄여 올리고 API 도 25MB 까지만 받는다.
+        // 길이를 알려 주며 보낸다 (chunked 요청을 못 받는 서버가 있다). 사진 원본을 여러 장 올리므로 64MB 까지 (API 도 같은 한도).
         const body = await req.arrayBuffer();
         if (body.byteLength > MAX_BODY) return Response.json({detail: "파일이 너무 커요."}, {status: 413});
         init.body = body;

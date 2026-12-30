@@ -3,7 +3,7 @@ from django.db import models
 
 
 class OidcIdentity(models.Model):
-    """통합 로그인(OIDC) 계정 ↔ 술고래 사용자. IdP 의 (issuer, sub) 는 바뀌지 않는 그 사람의 번호다."""
+    """통합 로그인(OIDC) 계정 ↔ 포토북 사용자. IdP 의 (issuer, sub) 는 바뀌지 않는 그 사람의 번호다."""
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="oidc_identities")
     issuer = models.CharField(max_length=300)
     subject = models.CharField(max_length=255)

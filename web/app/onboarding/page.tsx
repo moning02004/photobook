@@ -2,7 +2,7 @@
 
 import {useRouter} from "next/navigation";
 import {useEffect} from "react";
-import {WhaleMark} from "@/components/brand";
+import {BookMark} from "@/components/brand";
 import {GroupForms} from "@/components/group_forms";
 import {Loading} from "@/components/ui";
 import {logout} from "@/lib/api";
@@ -23,12 +23,12 @@ export default function Onboarding() {
     return (
         <main className="mood flex-1">
             <div className="w-full max-w-[480px] mx-auto px-5 pt-[calc(var(--safe-top)+48px)] pb-12">
-                <WhaleMark size={44} className="text-ink"/>
+                <BookMark size={44} className="text-ink"/>
                 <h1 className="mt-4 text-[26px] font-extrabold tracking-tight text-ink leading-tight">
-                    {user?.name ? `${user.name}님, ` : ""}반가워요!<br/>함께 마실 그룹이 필요해요
+                    {user?.name ? `${user.name}님, ` : ""}반가워요!<br/>사진을 함께 볼 그룹이 필요해요
                 </h1>
                 <p className="mt-2 text-[14px] text-ink3 leading-relaxed">
-                    기록과 캐비넷, 통계는 그룹마다 따로 모여요. 가족 그룹을 만들거나 초대 코드로 들어가세요.
+                    NAS 연결·사진·포토북은 그룹마다 따로 모여요. 가족 그룹을 만들거나 초대 코드로 들어가세요.
                 </p>
                 <div className="mt-8">
                     <GroupForms onDone={() => router.replace("/home")}/>

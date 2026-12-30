@@ -142,6 +142,10 @@ class ParseTest(TestCase):
         self.assertEqual((r["start"], r["end"]), (date(2026, 12, 21), date(2026, 12, 27)))
         r = curate.parse_rules("12월 24일~25일 크리스마스", self.today)
         self.assertEqual((r["start"], r["end"]), (date(2026, 12, 24), date(2026, 12, 25)))
+        r = curate.parse_rules("12월 첫 주 가족 사진 4장", self.today)
+        self.assertEqual((r["start"], r["end"], r["count"]), (date(2026, 12, 1), date(2026, 12, 7), 4))
+        r = curate.parse_rules("11월 마지막 주", self.today)
+        self.assertEqual((r["start"], r["end"]), (date(2026, 11, 24), date(2026, 11, 30)))
         r = curate.parse_rules("올해 겨울", self.today)
         self.assertEqual((r["start"], r["end"]), (date(2026, 12, 1), date(2027, 2, 28)))
 

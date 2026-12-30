@@ -3,7 +3,7 @@
 import {useEffect, useRef, useState} from "react";
 import {LuRefreshCw} from "react-icons/lu";
 
-// 화면(웹) 새 버전 알림: 서버에 새 릴리스가 올라가도 이미 열린 화면(술고래 앱·투게더 웹뷰·브라우저 탭)은 옛 버전 그대로다.
+// 화면(웹) 새 버전 알림: 서버에 새 릴리스가 올라가도 이미 열린 화면(포토북 앱·투게더 웹뷰·브라우저 탭)은 옛 버전 그대로다.
 // 처음 연 때의 버전을 기억해 두고, 다시 볼 때와 15분마다 /version.json 을 물어 달라졌으면 '새로고침'을 띄운다.
 // (안드로이드 앱 자체(APK)의 새 버전은 앱이 따로 알려 준다 — app/src/updater.tsx)
 

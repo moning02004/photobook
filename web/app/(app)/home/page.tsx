@@ -1,83 +1,153 @@
 "use client";
 
-import {useQuery} from "@tanstack/react-query";
+import {useQuery, useQueryClient} from "@tanstack/react-query";
 import Link from "next/link";
-import {LuCamera, LuChevronRight, LuPencilLine} from "react-icons/lu";
-import {RecordRow} from "@/components/drink_bits";
+import {useRouter} from "next/navigation";
+import {type FormEvent, useState} from "react";
+import {LuArrowUp, LuChevronRight, LuImagePlus, LuRefreshCw, LuServer, LuSparkles} from "react-icons/lu";
 import {GroupSwitcher} from "@/components/group_switcher";
+import {BookCard, Tile} from "@/components/photo_bits";
 import {Card, Empty, Loading, PageHeader, SectionTitle} from "@/components/ui";
-import {api} from "@/lib/api";
-import {monthLabel} from "@/lib/format";
+import {api, toastError} from "@/lib/api";
+import {PROMPT_IDEAS, ago} from "@/lib/format";
 import {useCurrentGroup} from "@/lib/group";
-import type {Home} from "@/lib/types";
+import type {Book, Home} from "@/lib/types";
 
 export default function HomePage() {
     const group = useCurrentGroup()!;
+    const router = useRouter();
+    const qc = useQueryClient();
     const {data, isLoading} = useQuery({
         queryKey: ["home", group.id],
         queryFn: () => api<Home>(`/groups/${group.id}/home`),
+        // 사진을 가져오는 중이거나 포토북을 고르는 중이면 자주 다시 본다
+        refetchInterval: (q) => (q.state.data?.syncing || q.state.data?.books.some((b) => b.status === "pending" || b.status === "running") ? 4000 : 60000),
     });
+    const [prompt, setPrompt] = useState("");
+    const [busy, setBusy] = useState(false);
+
+    const make = async (e?: FormEvent, text = prompt) => {
+        e?.preventDefault();
+        if (!text.trim()) return;
+        setBusy(true);
+        try {
+            const b = await api<Book>(`/groups/${group.id}/books`, {method: "POST", body: {prompt: text}});
+            await qc.invalidateQueries({queryKey: ["books"]});
+            router.push(`/books/${b.id}`);
+        } catch (err) { toastError(err); setBusy(false); }
+    };
+
+    const markSeen = async () => {
+        await api(`/groups/${group.id}/home/seen`, {method: "POST"}).catch(() => null);
+        router.push("/photos?new=1");
+    };
+
+    if (isLoading || !data) return <div><PageHeader title={<GroupSwitcher/>}/><Loading/></div>;
+    const noSources = data.sources.length === 0;
 
     return (
         <div>
-            <PageHeader title={<GroupSwitcher/>}/>
+            <PageHeader title={<GroupSwitcher/>} right={data.syncing ? (
+                <span className="text-[12px] text-ink3 inline-flex items-center gap-1 pr-2"><LuRefreshCw size={13} className="animate-spin"/>새 사진 확인 중</span>
+            ) : null}/>
             <div className="px-5 pt-4">
-            {isLoading || !data ? <Loading/> : (
-                <>
-                    <Link href="/stats" className="block rounded-[28px] hero-card p-5 shadow-[0_20px_50px_-20px_rgba(142,31,58,.8)]">
-                        <div className="flex items-center justify-between text-[13px] font-semibold text-ink2">
-                            <span>{monthLabel(data.month)} 우리 술자리</span>
-                            <LuChevronRight size={18}/>
-                        </div>
-                        <div className="mt-3 flex items-baseline gap-1.5">
-                            <span className="text-[44px] leading-none font-extrabold tracking-tight text-ink">{data.summary.count}</span>
-                            <span className="text-[16px] font-bold text-ink">번 마셨어요</span>
-                        </div>
-                        <div className="mt-4 grid grid-cols-3 gap-2">
-                            <Stat label="마신 술" value={`${data.summary.distinct_drinks}종`}/>
-                            <Stat label="많이 마신" value={data.summary.top_category ?? "-"}/>
-                            <Stat label="마신 날" value={`${data.summary.drinking_days}일`}/>
-                        </div>
-                    </Link>
-
-                    <div className="mt-4 grid grid-cols-2 gap-3">
-                        <Link href="/record/new"
-                              className="h-[104px] rounded-3xl bg-accent text-on-accent p-4 flex flex-col justify-between
-                                         shadow-[0_12px_30px_-12px_rgba(142,31,58,.9)] active:scale-[0.98] transition-transform">
-                            <LuCamera size={26}/>
-                            <span className="text-[15.5px] font-extrabold leading-tight">사진 찍고<br/>기록하기</span>
-                        </Link>
-                        <Link href="/record/new?manual=1"
-                              className="h-[104px] rounded-3xl bg-surface border border-line/60 text-ink p-4 flex flex-col justify-between
-                                         active:scale-[0.98] transition-transform">
-                            <LuPencilLine size={24} className="text-ink2"/>
-                            <span className="text-[15.5px] font-extrabold leading-tight">사진 없이<br/>직접 쓰기</span>
-                        </Link>
+                {data.new_count > 0 ? (
+                    <button onClick={markSeen}
+                            className="w-full text-left rounded-[28px] hero-card p-5 shadow-[0_20px_50px_-20px_rgba(122,63,42,.8)] cursor-pointer active:scale-[0.99] transition-transform">
+                        <span className="flex items-center justify-between text-[13px] font-semibold text-ink2">
+                            <span>새 사진이 등록되었어요</span><LuChevronRight size={18}/>
+                        </span>
+                        <span className="mt-2 block text-[26px] leading-tight font-extrabold tracking-tight text-ink">
+                            {data.new_count.toLocaleString()}장이 새로 왔어요.<br/>확인해 보세요
+                        </span>
+                        <span className="mt-4 grid grid-cols-6 gap-1 rounded-xl overflow-hidden">
+                            {data.new_photos.slice(0, 6).map((p) => (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img key={p.id} src={p.thumb_url} alt="" className="tile"/>
+                            ))}
+                        </span>
+                    </button>
+                ) : (
+                    <div className="rounded-[28px] hero-card p-5">
+                        <p className="text-[13px] font-semibold text-ink2">우리 사진</p>
+                        <p className="mt-2 text-[26px] leading-tight font-extrabold tracking-tight text-ink">
+                            {data.total_photos.toLocaleString()}장
+                        </p>
+                        <p className="mt-1 text-[13px] text-ink3">새 사진이 오면 여기에서 알려 드려요.</p>
                     </div>
-                    {!data.ai_enabled ? (
-                        <p className="mt-3 text-[12.5px] text-ink3 px-1">AI 분석이 꺼져 있어 사진은 기록으로만 남아요.</p>
-                    ) : null}
+                )}
 
-                    <SectionTitle right={<Link href="/drinks" className="text-[12.5px] text-ink3">캐비넷 보기</Link>}>
-                        최근 기록
-                    </SectionTitle>
-                    <Card className="overflow-hidden">
-                        {data.recent.length ? data.recent.map((r) => <RecordRow key={r.id} r={r}/>) : (
-                            <Empty title="아직 기록이 없어요" desc="오늘 마신 술 사진을 찍어 첫 기록을 남겨 보세요."/>
-                        )}
+                <form onSubmit={make} className="mt-4">
+                    <label htmlFor="prompt" className="block text-[13px] font-bold text-ink3 mb-2 px-1">
+                        <LuSparkles className="inline -mt-0.5 mr-1 text-accent-text" size={14}/>어떤 포토북을 만들까요?
+                    </label>
+                    <div className="flex gap-2">
+                        <input id="prompt" value={prompt} onChange={(e) => setPrompt(e.target.value)} maxLength={300}
+                               placeholder="예: 2026년 10월 베스트 뽑아줘" disabled={noSources}
+                               className="flex-1 h-13 px-4 rounded-2xl bg-surface border border-line text-ink placeholder:text-ink4 outline-none focus:border-accent"/>
+                        <button type="submit" aria-label="만들기" disabled={busy || !prompt.trim()}
+                                className="w-13 h-13 rounded-2xl bg-accent text-on-accent flex items-center justify-center cursor-pointer disabled:opacity-40">
+                            <LuArrowUp size={22}/>
+                        </button>
+                    </div>
+                    <div className="mt-2 flex gap-1.5 overflow-x-auto no-scrollbar -mx-5 px-5">
+                        {PROMPT_IDEAS().map((t) => (
+                            <button key={t} type="button" disabled={busy || noSources} onClick={() => make(undefined, t)}
+                                    className="shrink-0 h-8 px-3 rounded-full bg-fill text-ink2 text-[12.5px] font-semibold cursor-pointer disabled:opacity-40">
+                                {t}
+                            </button>
+                        ))}
+                    </div>
+                    {!data.ai_enabled ? <p className="mt-2 text-[12px] text-ink3 px-1">AI 가 꺼져 있어 선명하고 겹치지 않는 사진 순으로 골라요.</p> : null}
+                </form>
+
+                {noSources ? (
+                    <Card className="mt-6 p-5">
+                        <Empty title="사진 모음을 먼저 이어 주세요"
+                               desc="Synology Photos 공유 링크를 붙여 넣거나, NAS 를 연결해 앨범을 고르거나, 사진을 직접 올릴 수 있어요."
+                               action={<div className="flex gap-2 justify-center">
+                                   <Link href="/settings#sources" className="h-11 px-4 rounded-2xl bg-accent text-on-accent font-bold text-[14px] inline-flex items-center gap-1.5"><LuServer size={16}/>사진 모음 넣기</Link>
+                                   <Link href="/photos?upload=1" className="h-11 px-4 rounded-2xl bg-fill text-ink font-bold text-[14px] inline-flex items-center gap-1.5"><LuImagePlus size={16}/>직접 올리기</Link>
+                               </div>}/>
                     </Card>
-                </>
-            )}
-            </div>
-        </div>
-    );
-}
+                ) : null}
 
-function Stat({label, value}: {label: string; value: string}) {
-    return (
-        <div className="rounded-2xl bg-black/20 px-3 py-2.5">
-            <p className="text-[11.5px] font-semibold text-ink3">{label}</p>
-            <p className="mt-0.5 text-[14.5px] font-bold truncate text-ink">{value}</p>
+                {data.books.length ? (
+                    <>
+                        <SectionTitle right={<Link href="/books" className="text-[12.5px] text-ink3">모두 보기</Link>}>최근 포토북</SectionTitle>
+                        <div className="grid grid-cols-2 gap-3">
+                            {data.books.slice(0, 4).map((b) => <BookCard key={b.id} b={b}/>)}
+                        </div>
+                    </>
+                ) : null}
+
+                {data.new_photos.length && data.new_count > 6 ? null : data.new_photos.length ? (
+                    <>
+                        <SectionTitle right={<Link href="/photos" className="text-[12.5px] text-ink3">사진 보기</Link>}>최근 사진</SectionTitle>
+                        <div className="grid grid-cols-4 gap-0.5 -mx-5">
+                            {data.new_photos.slice(0, 8).map((p) => <Tile key={p.id} p={p} href={`/photos/${p.id}`}/>)}
+                        </div>
+                    </>
+                ) : null}
+
+                {data.sources.length ? (
+                    <>
+                        <SectionTitle right={<Link href="/settings#sources" className="text-[12.5px] text-ink3">관리</Link>}>사진 모음</SectionTitle>
+                        <Card className="overflow-hidden">
+                            {data.sources.map((s) => (
+                                <div key={s.id} className="flex items-center justify-between px-5 py-3 border-b border-line/70 last:border-0">
+                                    <span className="min-w-0">
+                                        <span className="block text-[14px] font-bold text-ink truncate">{s.name}</span>
+                                        <span className={`block text-[12px] ${s.sync_status === "failed" ? "text-bad" : "text-ink3"}`}>
+                                            {s.kind_label} · {s.photo_count ?? 0}장{s.kind === "upload" ? "" : ` · ${s.sync_status === "running" ? "가져오는 중" : s.sync_status === "failed" ? s.sync_error : `확인 ${ago(s.synced_at)}`}`}
+                                        </span>
+                                    </span>
+                                </div>
+                            ))}
+                        </Card>
+                    </>
+                ) : null}
+            </div>
         </div>
     );
 }

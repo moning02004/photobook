@@ -1,8 +1,8 @@
 /**
- * 술고래 앱 — 집에서 띄운 술고래 웹을 앱으로 감싼다 (웹이 곧 화면, 앱은 겉껍질).
+ * 포토북 앱 — 집에서 띄운 포토북 웹을 앱으로 감싼다 (웹이 곧 화면, 앱은 겉껍질).
  *  - 주소: 빌드 때 EXPO_PUBLIC_WEB_URL, 없으면 처음 켤 때 묻는다(기기에 저장, '주소 바꾸기'로 다시).
- *  - 술고래 웹 안에서만 다니고, 다른 사이트·지도·전화는 바깥 앱으로 (src/links.ts routeRequest).
- *    통합 로그인(API /auth/oidc/start → IdP)은 술고래로 돌아올 때까지 앱 안에서 (로그인 쿠키가 앱에 남게).
+ *  - 포토북 웹 안에서만 다니고, 다른 사이트·지도·전화는 바깥 앱으로 (src/links.ts routeRequest).
+ *    통합 로그인(API /auth/oidc/start → IdP)은 포토북로 돌아올 때까지 앱 안에서 (로그인 쿠키가 앱에 남게).
  *  - 앱 주소 photobook://open(그냥 열기)·photobook://<경로> → 그 화면 (투게더 홈 '연결 앱'이 이것으로 연다).
  *  - 새 버전: src/updater.tsx 가 GitHub 릴리스의 version.json 을 보고 받아서 설치 화면을 띄운다.
  *    웹 내정보의 '앱 버전 · 업데이트 확인'은 웹 ↔ 앱 메시지로 (window.PhotobookApp, 'photobook-app' 이벤트 — web/lib/native_app.ts).
@@ -32,12 +32,12 @@ const BUILT_IN = normalizeAddress(process.env.EXPO_PUBLIC_WEB_URL ?? '');
 const BACK_EXIT_MS = 2000;
 const SPLASH_MAX_MS = 4000;
 
-// 술고래 웹(globals.css)과 같은 색. 웹 설정의 테마(라이트 기본 · 다크)를 웹이 알려 주면 따라간다
+// 포토북 웹(globals.css)과 같은 색. 웹 설정의 테마(라이트 기본 · 다크)를 웹이 알려 주면 따라간다
 const THEME_KEY = 'theme';
 type Theme = 'light' | 'dark';
 const PALETTE = {
-  light: { bg: '#F3EEE7', surface: '#FFFDFA', fill: '#ECE5DB', line: '#E2D9CC', ink: '#141A33', ink3: '#67667E', accent: '#8E1F3A', onAccent: '#FFF2F4', danger: '#C42F38' },
-  dark: { bg: '#0A0E1C', surface: '#121935', fill: '#1E2647', line: '#252E52', ink: '#F4EDE6', ink3: '#9A92AE', accent: '#8E1F3A', onAccent: '#FFF2F4', danger: '#F2828C' },
+  light: { bg: '#F4F1EA', surface: '#FFFEFB', fill: '#EAE6DD', line: '#E3E2E0', ink: '#1B2321', ink3: '#69706C', accent: '#2E6B5A', onAccent: '#F2FBF7', danger: '#C42F38' },
+  dark: { bg: '#0E1211', surface: '#161C1B', fill: '#222A28', line: '#29312F', ink: '#F1EEE6', ink3: '#979D96', accent: '#2E6B5A', onAccent: '#F2FBF7', danger: '#F2828C' },
 } as const;
 type Colors = (typeof PALETTE)[Theme];
 
@@ -161,7 +161,7 @@ function Web({ base, c, bottom, update, onTheme, onChangeAddress }: {
   // 화면을 돌리거나 내비게이션 방식을 바꿔 시스템 바 높이가 달라지면
   useEffect(() => { if (loaded.current) web.current?.injectJavaScript(pageSetup(bottom)); }, [bottom]);
 
-  // 웹 → 앱 (술고래 웹 페이지가 보낸 것만)
+  // 웹 → 앱 (포토북 웹 페이지가 보낸 것만)
   const { checkNow } = update;
   const bottomRef = useRef(bottom);
   useEffect(() => {
@@ -192,7 +192,7 @@ function Web({ base, c, bottom, update, onTheme, onChangeAddress }: {
         onShouldStartLoadWithRequest={(req: WebViewNavigation & { isTopFrame?: boolean }) => {
           if (req.isTopFrame === false) return true; // 페이지 안 작은 창(iframe)은 그대로
           if (isAuthStart(req.url)) signingIn.current = true;
-          else if (sameOrigin(req.url, base)) signingIn.current = false; // 술고래로 돌아옴
+          else if (sameOrigin(req.url, base)) signingIn.current = false; // 포토북로 돌아옴
           const where = routeRequest(req.url, base, signingIn.current);
           if (where === 'inside') return true;
           if (where === 'outside') void Linking.openURL(req.url).catch(() => undefined);
@@ -219,7 +219,7 @@ function Web({ base, c, bottom, update, onTheme, onChangeAddress }: {
       />
       {failed ? (
         <View style={[StyleSheet.absoluteFill, st.center, { backgroundColor: c.bg, padding: 32, gap: 10 }]}>
-          <Text style={[st.title, { color: c.ink }]}>술고래에 연결하지 못했어요</Text>
+          <Text style={[st.title, { color: c.ink }]}>포토북에 연결하지 못했어요</Text>
           <Text style={[st.body, { color: c.ink3 }]}>인터넷 연결을 확인하고 다시 시도해 주세요.</Text>
           <Text style={[st.small, { color: c.ink3 }]} numberOfLines={2}>{base} · {failed}</Text>
           <Pressable onPress={retry} accessibilityRole="button" style={({ pressed }) => [st.button, { backgroundColor: c.accent, marginTop: 14 }, pressed && st.pressed]}>
@@ -246,8 +246,8 @@ function AddressScreen({ c, initial, onSave, onCancel }: { c: Colors; initial: s
   };
   return (
     <View style={{ flex: 1, padding: 24, paddingTop: 48, gap: 10 }}>
-      <Text style={[st.big, { color: c.ink }]}>술고래 주소</Text>
-      <Text style={[st.body, { color: c.ink3 }]}>집에서 띄운 술고래 웹 주소를 넣어 주세요. 다음부터는 바로 열려요.</Text>
+      <Text style={[st.big, { color: c.ink }]}>포토북 주소</Text>
+      <Text style={[st.body, { color: c.ink3 }]}>집에서 띄운 포토북 웹 주소를 넣어 주세요. 다음부터는 바로 열려요.</Text>
       <TextInput
         value={text}
         onChangeText={(t) => { setText(t); setError(null); }}
@@ -259,7 +259,7 @@ function AddressScreen({ c, initial, onSave, onCancel }: { c: Colors; initial: s
         inputMode="url"
         returnKeyType="go"
         onSubmitEditing={submit}
-        accessibilityLabel="술고래 웹 주소"
+        accessibilityLabel="포토북 웹 주소"
         style={[st.input, { color: c.ink, backgroundColor: c.surface, borderColor: error ? c.danger : c.line }]}
       />
       {error ? <Text style={[st.small, { color: c.danger }]}>{error}</Text> : null}

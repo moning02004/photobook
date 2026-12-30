@@ -1,4 +1,4 @@
-# 술고래 웹 (Next.js standalone)
+# 포토북 웹 (Next.js standalone)
 # API 주소는 이미지에 넣지 않는다: 브라우저는 같은 주소의 /api 로 부르고,
 # compose 에서는 이 서버가 API_INTERNAL_URL 로 넘겨 주며, 쿠버네티스에서는 Ingress 가 /api 를 API 로 보낸다.
 

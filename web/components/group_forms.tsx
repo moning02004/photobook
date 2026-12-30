@@ -57,7 +57,7 @@ export function GroupForms({onDone}: {onDone?: (g: Group) => void}) {
                 </div>
                 <Field label="그룹 이름">
                     <input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} maxLength={40}
-                           placeholder="예: 우리 집 캐비넷" required/>
+                           placeholder="예: 우리 가족 앨범" required/>
                 </Field>
                 <Button type="submit" busy={busy === "create"}>만들기</Button>
             </form>
