@@ -67,7 +67,9 @@ function Dialog({req}: {req: Req}) {
     };
 
     return (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center px-6" role="alertdialog" aria-modal aria-label={req.title}>
+        // 입력 창은 위쪽에: 키보드가 올라오면 화면이 줄어 가운데 창이 키보드에 붙는다
+        <div className={`fixed inset-0 z-[60] flex justify-center px-6 ${req.input ? "items-start pt-[calc(var(--safe-top)+14dvh)]" : "items-center"}`}
+             role="alertdialog" aria-modal aria-label={req.title}>
             <button aria-label="닫기" className="absolute inset-0 bg-black/50 cursor-default animate-[fade_.15s_ease-out]"
                     onClick={() => close(cancelValue)}/>
             <form onSubmit={(e) => { e.preventDefault(); ok(); }}

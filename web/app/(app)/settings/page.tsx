@@ -23,6 +23,7 @@ export default function SettingsPage() {
     const router = useRouter();
     const {data: groups} = useGroups();
     const {data: me} = useQuery({queryKey: ["me"], queryFn: () => api<Me>("/users/me")});
+    const {data: web} = useQuery({queryKey: ["web-config"], queryFn: () => fetch("/config.json").then((r) => r.json() as Promise<{version?: string}>)});
     const {data: members} = useQuery({queryKey: ["members", group.id], queryFn: () => api<Member[]>(`/groups/${group.id}/members`)});
     const myId = useAuth((s) => s.user?.id);
     const isOwner = group.role === "owner";
@@ -194,7 +195,8 @@ export default function SettingsPage() {
 
             <SectionTitle>앱</SectionTitle>
             <Card className="p-5 flex flex-col gap-3 text-[13.5px]">
-                <div className="flex justify-between"><span className="text-ink3">버전</span><span className="text-ink">{me?.version ?? "-"}</span></div>
+                <div className="flex justify-between"><span className="text-ink3">서버</span><span className="text-ink">{me?.version ?? "-"}</span></div>
+                <div className="flex justify-between"><span className="text-ink3">화면</span><span className="text-ink">{web?.version ?? "-"}</span></div>
                 {app ? (
                     <div className="flex justify-between items-center">
                         <span className="text-ink3">앱 버전 {app.version}</span>
