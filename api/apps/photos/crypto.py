@@ -53,7 +53,8 @@ def rotate(value: str) -> str:
 
 def blind_index(value: str) -> str:
     """암호화한 값으로 같은 것 찾기 (같은 공유 링크를 두 번 넣지 않게). 키로 섞은 해시라 원래 값을 되돌릴 수 없다"""
-    key = hashlib.sha256(f"index|{(settings.FIELD_ENCRYPTION_KEYS or [settings.SECRET_KEY])[-1]}".encode()).digest()
+    # 첫 키(지금 쓰는 키)로 — rotate_keys 가 이 키로 다시 만들고, 옛 키를 빼도 그대로 맞는다
+    key = hashlib.sha256(f"index|{(settings.FIELD_ENCRYPTION_KEYS or [settings.SECRET_KEY])[0]}".encode()).digest()
     return hmac.new(key, value.strip().encode(), hashlib.sha256).hexdigest()[:40]
 
 

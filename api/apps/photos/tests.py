@@ -1,4 +1,5 @@
 import io
+import os
 import shutil
 import tempfile
 import zipfile
@@ -128,6 +129,28 @@ class CryptoTest(TestCase):
             crypto._fernet.cache_clear()
             self.assertEqual(crypto.decrypt(rotated), "x")
         crypto._fernet.cache_clear()
+
+    def test_rotate_keys_keeps_share_link_dedupe(self):
+        from cryptography.fernet import Fernet
+        from django.core.management import call_command
+        old, new = Fernet.generate_key().decode(), Fernet.generate_key().decode()
+        link = "https://nas.example.com/mo/sharing/AbC123"
+        base, pp = parse_share_link(link)
+        g = Group.objects.create(name="g")
+        try:
+            with override_settings(FIELD_ENCRYPTION_KEYS=[old]):
+                crypto._fernet.cache_clear()
+                s = Source.objects.create(group=g, kind="share", link=link, link_index=crypto.blind_index(f"{base}|{pp}"))
+            with override_settings(FIELD_ENCRYPTION_KEYS=[new, old]):
+                crypto._fernet.cache_clear()
+                call_command("rotate_keys", stdout=open(os.devnull, "w"))
+            with override_settings(FIELD_ENCRYPTION_KEYS=[new]):  # 옛 키를 뺀 뒤에도
+                crypto._fernet.cache_clear()
+                s.refresh_from_db()
+                self.assertEqual(s.link, link)
+                self.assertEqual(s.link_index, crypto.blind_index(f"{base}|{pp}"))
+        finally:
+            crypto._fernet.cache_clear()
 
 
 class ParseTest(TestCase):
