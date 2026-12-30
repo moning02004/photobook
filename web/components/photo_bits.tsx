@@ -17,7 +17,9 @@ export function Tile({p, href, onClick, selected, badge}: {
             {badge}
         </span>
     );
-    if (href) return <Link href={href} className="block active:opacity-80">{inner}</Link>;
+    // 사진 수만큼 생기는 링크라 미리 불러오지 않는다: 화면에 보이는 /photos/<번호> 를 수십 개씩 미리 부르면
+    // CrowdSec http-crawl-non_statics(20초 안에 서로 다른 주소 40개)에 걸려 차단된다
+    if (href) return <Link href={href} prefetch={false} className="block active:opacity-80">{inner}</Link>;
     if (onClick) return <button type="button" onClick={onClick} className="block w-full cursor-pointer active:opacity-80">{inner}</button>;
     return inner;
 }
@@ -25,7 +27,7 @@ export function Tile({p, href, onClick, selected, badge}: {
 export function BookCard({b}: {b: Book}) {
     const c = b.criteria && "start" in b.criteria ? b.criteria : null;
     return (
-        <Link href={`/books/${b.id}`} className="block active:scale-[0.99] transition-transform">
+        <Link href={`/books/${b.id}`} prefetch={false} className="block active:scale-[0.99] transition-transform">
             <span className="relative block aspect-[4/5] rounded-2xl overflow-hidden bg-fill shadow-[0_10px_24px_-14px_rgba(var(--shadow-ink),.6)]">
                 {b.cover ? (
                     // eslint-disable-next-line @next/next/no-img-element
