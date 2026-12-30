@@ -11,7 +11,9 @@ import base64
 import logging
 import math
 import re
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, datetime, time, timedelta
+from time import monotonic
 from zoneinfo import ZoneInfo
 
 from django.conf import settings
@@ -118,7 +120,7 @@ def parse_prompt(prompt: str, today: date | None = None, period: dict | None = N
     llm: dict = {}
     if ai.enabled() and prompt.strip():
         try:
-            llm = ai.chat_json(PARSE_SYSTEM.format(today=today.isoformat()), prompt)
+            llm = ai.chat_json(PARSE_SYSTEM.format(today=today.isoformat()), prompt, max_tokens=300)
         except ai.AIError as e:
             log.info("프롬프트 읽기 AI 실패: %s", e)
 
@@ -182,7 +184,12 @@ def empty_reason(group_id: int, criteria: dict, source_ids: list[int] | None = N
     return f"{period} 에 찍은 사진이 없어요. 사진은 {span} 에 찍혀 있어요. 기간을 바꿔 보세요."
 
 
-def candidates(group_id: int, criteria: dict, source_ids: list[int] | None = None) -> list[Photo]:
+def pool_size(count: int) -> int:
+    """AI 에게 보여 줄 후보 수: 고를 장 수의 몇 배만 (사진을 다 보면 로컬 모델이 오래 걸린다)"""
+    return min(settings.AI_MAX_CANDIDATES, max(count * settings.AI_POOL_FACTOR, 36))
+
+
+def candidates(group_id: int, criteria: dict, source_ids: list[int] | None = None, limit: int | None = None) -> list[Photo]:
     qs = visible(group_id, source_ids)
     if criteria.get("start"):
         qs = qs.filter(taken_at__gte=datetime.combine(date.fromisoformat(criteria["start"]), time.min, KST))
@@ -191,7 +198,7 @@ def candidates(group_id: int, criteria: dict, source_ids: list[int] | None = Non
     # 고르기에 쓰는 칸만 (큰 JSON·키는 빼고)
     photos = list(qs.order_by("taken_at").only("id", "taken_at", "sharpness", "dhash", "ai_score", "ai_caption",
                                                "ai_model", "key", "thumb_key", "people", "tags", "filename"))
-    return prefilter(photos, settings.AI_MAX_CANDIDATES)
+    return prefilter(photos, limit or settings.AI_MAX_CANDIDATES)
 
 
 def prefilter(photos: list[Photo], limit: int) -> list[Photo]:
@@ -230,44 +237,75 @@ def _b64(photo: Photo) -> str | None:
         return None
 
 
+def _ask_scores(photos: list[Photo]) -> tuple[list[tuple[Photo, str]], dict]:
+    """한 묶음: 사진을 작게 줄여 보내고 답을 받는다 (일꾼 스레드에서 — DB 는 건드리지 않는다)"""
+    batch = [(p, b) for p in photos if (b := _b64(p))]
+    if not batch:
+        return [], {}
+    content = [{"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b}"}} for _, b in batch]
+    content.append({"type": "text", "text": f"사진 {len(batch)}장에 점수를 매겨 줘."})
+    # 답 길이·기다릴 시간에 상한: 모델이 JSON 을 못 끝내고 계속 쓰면 그 묶음만 건너뛴다
+    return batch, ai.chat_json(SCORE_SYSTEM.format(n=len(batch)), content, max_tokens=120 + 80 * len(batch),
+                               timeout=settings.AI_BATCH_TIMEOUT_SECONDS)
+
+
+def _eta(seconds: float) -> str:
+    if seconds < 60:
+        return "곧 끝나요"
+    return f"약 {round(seconds / 60)}분 남음"
+
+
 def score(photos: list[Photo], progress=None) -> None:
-    """이 모델로 아직 안 본 사진만 점수 매기기 (결과는 DB 에 바로 남긴다 — 중간에 끊겨도 다음에 이어서)"""
+    """이 모델로 아직 안 본 사진만 점수 매기기 (결과는 DB 에 바로 남긴다 — 중간에 끊겨도 다음에 이어서).
+    AI_CONCURRENCY 묶음씩 동시에 보낸다 (Ollama 는 OLLAMA_NUM_PARALLEL 만큼 함께 처리)."""
     model = ai.model_name()
     todo = [p for p in photos if p.ai_model != model or p.ai_score is None]
+    if not todo:
+        return
     size = settings.AI_BATCH_SIZE
-    for i in range(0, len(todo), size):
-        batch = [(p, b) for p in todo[i:i + size] if (b := _b64(p))]
-        if not batch:
-            continue
-        if progress:
-            progress(f"사진 보는 중 {min(i + size, len(todo))}/{len(todo)}")
-        content = [{"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b}"}} for _, b in batch]
-        content.append({"type": "text", "text": f"사진 {len(batch)}장에 점수를 매겨 줘."})
+    batches = [todo[i:i + size] for i in range(0, len(todo), size)]
+    if progress:
+        progress(f"사진 보는 중 0/{len(todo)}")
+    started, seen, failed = monotonic(), 0, 0
+    with ThreadPoolExecutor(max_workers=settings.AI_CONCURRENCY) as pool:
+        futures = [pool.submit(_ask_scores, b) for b in batches]
+        for fut in as_completed(futures):
+            try:
+                batch, data = fut.result()
+            except ai.AIError as e:
+                log.warning("점수 매기기 실패: %s", e)
+                failed += 1
+                if failed == len(futures) or (seen == 0 and failed >= settings.AI_CONCURRENCY):
+                    for f in futures:
+                        f.cancel()
+                    raise  # 처음 묶음들부터 안 되면 서버 문제 — 사용자에게 알린다
+                continue
+            seen += len(batch)
+            _save_scores(batch, data, model)
+            if progress:
+                left = (monotonic() - started) / max(seen, 1) * (len(todo) - seen)
+                progress(f"사진 보는 중 {seen}/{len(todo)} · {_eta(left)}")
+
+
+def _save_scores(batch: list[tuple[Photo, str]], data: dict, model: str) -> None:
+    by_index = {}
+    for row in data.get("photos") or []:
         try:
-            data = ai.chat_json(SCORE_SYSTEM.format(n=len(batch)), content)
-        except ai.AIError as e:
-            log.warning("점수 매기기 실패: %s", e)
-            if i == 0:
-                raise  # 첫 묶음부터 안 되면 서버 문제 — 사용자에게 알린다
+            by_index[int(row.get("index"))] = row
+        except (TypeError, ValueError, AttributeError):
             continue
-        by_index = {}
-        for row in data.get("photos") or []:
-            try:
-                by_index[int(row.get("index"))] = row
-            except (TypeError, ValueError, AttributeError):
-                continue
-        changed = []
-        for n, (p, _) in enumerate(batch, 1):
-            row = by_index.get(n)
-            if not row:
-                continue
-            try:
-                p.ai_score = max(0.0, min(10.0, float(row.get("score"))))
-            except (TypeError, ValueError):
-                continue
-            p.ai_caption, p.ai_model = str(row.get("caption") or "")[:300], model
-            changed.append(p)
-        Photo.objects.bulk_update(changed, ["ai_score", "ai_caption", "ai_model"])
+    changed = []
+    for n, (p, _) in enumerate(batch, 1):
+        row = by_index.get(n)
+        if not row:
+            continue
+        try:
+            p.ai_score = max(0.0, min(10.0, float(row.get("score"))))
+        except (TypeError, ValueError):
+            continue
+        p.ai_caption, p.ai_model = str(row.get("caption") or "")[:300], model
+        changed.append(p)
+    Photo.objects.bulk_update(changed, ["ai_score", "ai_caption", "ai_model"])
 
 
 # ---- 4. 고르기 ------------------------------------------------------------------
@@ -302,7 +340,7 @@ def pick(pool: list[Photo], criteria: dict) -> tuple[list[tuple[Photo, str]], st
                  f"{p.ai_caption or p.filename}{' | 인물: ' + ', '.join(p.people) if p.people else ''}" for p in shortlist]
         try:
             data = ai.chat_json(PICK_SYSTEM.format(count=count, theme=criteria.get("theme") or "그 기간의 베스트"),
-                                "번호 | 찍은 때 | 점수 | 설명\n" + "\n".join(lines))
+                                "번호 | 찍은 때 | 점수 | 설명\n" + "\n".join(lines), max_tokens=300 + 60 * count)
             by_id = {p.id: p for p in shortlist}
             chosen, seen = [], set()
             for row in data.get("picks") or []:

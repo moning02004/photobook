@@ -65,7 +65,8 @@ def run_book(book_id: int) -> None:
         for sid in source_ids or Source.objects.filter(group_id=book.group_id).exclude(kind=Source.UPLOAD) \
                 .values_list("id", flat=True):
             sync.sync(sid)
-        pool = curate.candidates(book.group_id, book.criteria, source_ids)
+        limit = curate.pool_size(int(book.criteria.get("count") or curate.DEFAULT_COUNT)) if ai.enabled() else None
+        pool = curate.candidates(book.group_id, book.criteria, source_ids, limit)
         if not pool:
             raise CurateError(curate.empty_reason(book.group_id, book.criteria, source_ids))
         if ai.enabled():

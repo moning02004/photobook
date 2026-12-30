@@ -12,11 +12,11 @@ def model_name() -> str:
     return settings.OPENAI_COMPAT_MODEL if enabled() else ""
 
 
-def chat_json(system: str, user_content) -> dict:
+def chat_json(system: str, user_content, *, max_tokens: int | None = None, timeout: float | None = None) -> dict:
     if not enabled():
         raise AIError("AI 가 꺼져 있어요.")
     from apps.ai import openai_compat
-    return openai_compat.chat_json(system, user_content)
+    return openai_compat.chat_json(system, user_content, max_tokens=max_tokens, timeout=timeout)
 
 
 def check() -> str:

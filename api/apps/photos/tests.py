@@ -418,7 +418,7 @@ class FlowTest(Base):
         self.add_share()
         calls = []
 
-        def fake_chat(system, content):
+        def fake_chat(system, content, **kw):
             calls.append(system[:10])
             if isinstance(content, list):
                 n = sum(1 for c in content if c["type"] == "image_url")
@@ -439,6 +439,38 @@ class FlowTest(Base):
             # 다시 해도 이미 읽은 조건·매긴 점수는 그대로 — 고르기 한 번만
             self.assertEqual(len(calls) - scored, 1)
         self.assertFalse(Photo.objects.filter(ai_score__isnull=True).exists())
+
+    @override_settings(AI_PROVIDER="openai_compat", OPENAI_COMPAT_BASE_URL="http://x", OPENAI_COMPAT_MODEL="gemma4",
+                       AI_BATCH_SIZE=2, AI_CONCURRENCY=2)
+    def test_slow_batch_is_skipped_and_tokens_capped(self):
+        from apps import ai as ai_mod
+        self.add_share()  # 5장 → 묶음 3개
+        seen_kw, stuck = [], {"left": 1}
+
+        def fake_chat(system, content, **kw):
+            seen_kw.append(kw)
+            if isinstance(content, list):
+                n = sum(1 for c in content if c["type"] == "image_url")
+                if stuck["left"] and n == 2 and len([k for k in seen_kw if k.get("timeout")]) == 2:
+                    stuck["left"] = 0
+                    raise ai_mod.AIError("로컬 AI 가 너무 오래 걸려요.")  # 두 번째 묶음이 시간 초과
+                return {"photos": [{"index": i + 1, "score": 6, "caption": "장면"} for i in range(n)]}
+            if "후보" in system:
+                return {"summary": "", "picks": []}
+            return {"theme": "", "title": "10월"}
+
+        with mock.patch("apps.ai.openai_compat.chat_json", side_effect=fake_chat):
+            r = self.api.post(f"/api/groups/{self.group.id}/books", {"prompt": "2026년 10월 베스트 2장"}, format="json")
+        book = Book.objects.get(id=r.json()["id"])
+        self.assertEqual(book.status, Book.DONE, book.error)  # 한 묶음이 막혀도 나머지로 끝난다
+        self.assertEqual(Photo.objects.filter(ai_score__isnull=True).count(), 2)  # 건너뛴 묶음만 점수 없음
+        self.assertTrue(all(k.get("max_tokens") for k in seen_kw))  # 모든 부름에 답 길이 상한
+        self.assertTrue(all(k.get("timeout") for k in seen_kw if k.get("max_tokens", 0) <= 280))
+
+    def test_pool_size_scales_with_count(self):
+        self.assertEqual(curate.pool_size(24), 72)
+        self.assertEqual(curate.pool_size(4), 36)
+        self.assertEqual(curate.pool_size(200), 240)
 
     def test_nas_connect_album_export_and_permissions(self):
         r = self.api.put(f"/api/groups/{self.group.id}/nas", {

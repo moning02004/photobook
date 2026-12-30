@@ -17,7 +17,7 @@ def _headers() -> dict:
     return {"Authorization": f"Bearer {settings.OPENAI_COMPAT_API_KEY}"} if settings.OPENAI_COMPAT_API_KEY else {}
 
 
-def chat_json(system: str, user_content) -> dict:
+def chat_json(system: str, user_content, *, max_tokens: int | None = None, timeout: float | None = None) -> dict:
     """JSON 객체 하나로 답을 받는다. 생각하는 모델의 <think>…</think> 같은 앞뒤 글은 걷어 낸다"""
     base, model = settings.OPENAI_COMPAT_BASE_URL, settings.OPENAI_COMPAT_MODEL
     if not base or not model:
@@ -28,8 +28,10 @@ def chat_json(system: str, user_content) -> dict:
         "response_format": {"type": "json_object"},
         "messages": [{"role": "system", "content": system}, {"role": "user", "content": user_content}],
     }
+    if max_tokens:
+        body["max_tokens"] = max_tokens
     try:
-        r = _http.post(f"{base}/chat/completions", json=body, headers=_headers(), timeout=settings.AI_TIMEOUT_SECONDS)
+        r = _http.post(f"{base}/chat/completions", json=body, headers=_headers(), timeout=timeout or settings.AI_TIMEOUT_SECONDS)
         r.raise_for_status()
         text = r.json()["choices"][0]["message"]["content"] or ""
     except requests.Timeout:

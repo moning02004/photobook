@@ -189,6 +189,12 @@ OPENAI_COMPAT_MODEL = os.environ.get("OPENAI_COMPAT_MODEL", "").strip() or "gemm
 AI_BATCH_SIZE = max(1, int(os.environ.get("AI_BATCH_SIZE", "6")))
 # 한 번 고르기에서 AI 가 보는 사진 최대 수 (나머지는 흐림·중복을 걸러 줄인다)
 AI_MAX_CANDIDATES = int(os.environ.get("AI_MAX_CANDIDATES", "240"))
+# AI 에게 보여 줄 후보 = 고를 장 수 × 이 값 (최소 36, 최대 AI_MAX_CANDIDATES). 크면 더 꼼꼼하지만 오래 걸린다
+AI_POOL_FACTOR = max(1, int(os.environ.get("AI_POOL_FACTOR", "3")))
+# 동시에 보내는 묶음 수 (Ollama: OLLAMA_NUM_PARALLEL 이 이 값 이상이어야 실제로 함께 처리한다)
+AI_CONCURRENCY = max(1, int(os.environ.get("AI_CONCURRENCY", "2")))
+# 사진 한 묶음을 기다리는 최대 시간: 넘으면 그 묶음만 건너뛴다 (한 묶음이 포토북 전체를 붙잡지 않게)
+AI_BATCH_TIMEOUT_SECONDS = float(os.environ.get("AI_BATCH_TIMEOUT_SECONDS", "90"))
 
 # ---- 투게더 ------------------------------------------------------------------
 # 투게더 푸시 빌리기 (apps/sso/together.py): 새 사진·포토북 완성 알림. 비우면 알림 없음
