@@ -29,7 +29,12 @@ export type Source = {
     photo_count?: number
 }
 
-export type Criteria = {start: string | null; end: string | null; count: number; theme: string; title: string}
+export type Per = {unit: "month" | "week" | "day"; n: number}
+export type Criteria = {
+    start: string | null; end: string | null; count: number; theme: string; title: string
+    per?: Per; sharp?: boolean
+    ai?: {start?: string | null; end?: string | null; count?: number | null; per?: Per | null; theme?: string; title?: string}
+}
 
 export type Book = {
     id: number; title: string; prompt: string; criteria: Criteria | Record<string, never>; status: Status

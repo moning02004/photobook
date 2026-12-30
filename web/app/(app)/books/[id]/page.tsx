@@ -11,12 +11,13 @@ import {
 } from "react-icons/lu";
 import {ask, askText} from "@/components/dialog";
 import {Tile} from "@/components/photo_bits";
+import {Viewer} from "@/components/viewer";
 import {Button, Card, Loading, PageHeader, Progress, SectionTitle, Sheet, Spinner} from "@/components/ui";
 import {api, toastError} from "@/lib/api";
 import {ago, periodText} from "@/lib/format";
 import {useCurrentGroup} from "@/lib/group";
 import {usePhotos} from "@/lib/photos";
-import type {BookDetail, Export, ExportKind, Photo} from "@/lib/types";
+import type {BookDetail, Criteria, Export, ExportKind, Photo} from "@/lib/types";
 
 const EXPORTS: {kind: ExportKind; label: string; desc: string; icon: typeof LuAlbum; nas: boolean}[] = [
     {kind: "zip", label: "기기에 받기", desc: "zip 파일로 이 기기에 저장해요", icon: LuDownload, nas: false},
@@ -38,6 +39,7 @@ export default function BookPage() {
             return busy ? 2500 : false;
         },
     });
+    const [viewing, setViewing] = useState<number | null>(null);
     const [editing, setEditing] = useState<Photo[] | null>(null);
     const [cover, setCover] = useState<number | null>(null);
     const [addOpen, setAddOpen] = useState(false);
@@ -57,7 +59,7 @@ export default function BookPage() {
     }, [b?.exports]);
 
     if (!b) return <div><PageHeader back="/books"/><Loading/></div>;
-    const c = "start" in b.criteria ? b.criteria : null;
+    const c = "start" in b.criteria ? b.criteria as Criteria : null;
     const working = b.status === "pending" || b.status === "running";
 
     const rename = async () => {
@@ -119,6 +121,7 @@ export default function BookPage() {
                         {b.summary ? <p className="mt-3 text-[14px] leading-relaxed">{b.summary}</p> : null}
                     </div>
                 </div>
+                {c && b.prompt ? <Understood c={c}/> : null}
 
                 {working ? (
                     <Card className="mt-4 p-5">
@@ -151,7 +154,7 @@ export default function BookPage() {
                             {items.map((p, i) => (
                                 <figure key={p.id} className="min-w-0">
                                     <div className="relative rounded-xl overflow-hidden">
-                                        <Tile p={p} href={editing ? undefined : `/photos/${p.id}`}/>
+                                        {editing ? <Tile p={p}/> : <Tile p={p} onClick={() => setViewing(i)}/>}
                                         {(editing ? cover === p.id : p.is_cover) ? (
                                             <span className="absolute right-1.5 top-1.5 h-6 px-2 rounded-full bg-gold text-white text-[11px] font-bold inline-flex items-center gap-1"><LuStar size={11}/>표지</span>
                                         ) : null}
@@ -188,6 +191,28 @@ export default function BookPage() {
             {editing ? <AddSheet open={addOpen} onClose={() => setAddOpen(false)} have={editing}
                                  onAdd={(ps) => setEditing((old) => [...(old ?? []), ...ps])}/> : null}
             <RetrySheet open={retryOpen} onClose={() => setRetryOpen(false)} book={b}/>
+            {viewing !== null && !editing && b.items.length ? (
+                <Viewer photos={b.items} start={Math.min(viewing, b.items.length - 1)} onClose={() => setViewing(null)}/>
+            ) : null}
+        </div>
+    );
+}
+
+const UNIT = {month: "달", week: "주", day: "날"} as const;
+
+// AI 가 부탁을 어떻게 읽었는지: 기간 · 장 수 · 단위마다 · 주제 · 흔들린 사진 빼기
+function Understood({c}: {c: Criteria}) {
+    const chips = [
+        periodText(c.start, c.end) || "기간 전체",
+        `총 ${c.count}장`,
+        c.per ? `${UNIT[c.per.unit]}마다 ${c.per.n}장` : null,
+        c.theme ? `“${c.theme}”` : null,
+        c.sharp ? "흔들린 사진 빼기" : null,
+    ].filter(Boolean) as string[];
+    return (
+        <div className="mt-3 flex flex-wrap items-center gap-1.5">
+            <span className="text-[12px] font-semibold text-ink3 mr-0.5">이렇게 읽었어요</span>
+            {chips.map((t) => <span key={t} className="h-7 px-2.5 rounded-full bg-fill text-[12.5px] text-ink2 inline-flex items-center">{t}</span>)}
         </div>
     );
 }

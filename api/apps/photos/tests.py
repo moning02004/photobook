@@ -105,6 +105,52 @@ class Base(TestCase):
         return Source.objects.get(id=r.json()["id"])
 
 
+class PerUnitTest(TestCase):
+    today = date(2026, 12, 30)
+
+    def test_reads_per_month_and_total(self):
+        r = curate.parse_rules("월 2장씩 총 24장을 뽑아줘. 웃고 흔들리지 않은 사진으로", self.today)
+        self.assertEqual((r["per"], r["count"], r.get("sharp")), ({"unit": "month", "n": 2}, 24, True))
+        r = curate.parse_rules("올해 달마다 3장", self.today)
+        self.assertEqual((r["per"], r.get("count")), ({"unit": "month", "n": 3}, None))
+        self.assertEqual(curate.parse_prompt("올해 달마다 3장", self.today)["count"], 36)  # 12달 × 3
+        self.assertEqual(curate.parse_rules("주마다 1장씩", self.today)["per"], {"unit": "week", "n": 1})
+        self.assertNotIn("per", curate.parse_rules("10월 베스트 30장", self.today))
+
+    def _photos(self, months: dict[int, int]) -> list[Photo]:
+        out, pid = [], 0
+        for mo, k in months.items():
+            for i in range(k):
+                pid += 1
+                out.append(Photo(id=pid, taken_at=datetime(2026, mo, 1 + i * 3, 12, tzinfo=curate.KST),
+                                 dhash=f"{pid * 7919:016x}"[-16:], sharpness=100, ai_score=float(pid % 7), ai_caption=f"사진 {pid}"))
+        return out
+
+    def _count_by_month(self, chosen):
+        out = {}
+        for p, _ in chosen:
+            out[p.taken_at.month] = out.get(p.taken_at.month, 0) + 1
+        return out
+
+    def test_keeps_n_per_month_without_ai(self):
+        pool = self._photos({1: 6, 2: 1, 3: 5})
+        chosen, _ = curate.pick(pool, {"count": 24, "per": {"unit": "month", "n": 2}})
+        self.assertEqual(self._count_by_month(chosen), {1: 2, 2: 1, 3: 2})
+
+    @override_settings(AI_PROVIDER="openai_compat", OPENAI_COMPAT_BASE_URL="http://x", OPENAI_COMPAT_MODEL="gemma4")
+    def test_ai_picks_are_fitted_per_month(self):
+        pool = self._photos({1: 6, 2: 3, 3: 5})
+        jan = [p.id for p in pool if p.taken_at.month == 1]
+        answer = {"summary": "s", "picks": [{"id": i, "reason": "웃음"} for i in jan[:4]]}  # 1월만 4장
+        with mock.patch("apps.ai.openai_compat.chat_json", return_value=answer) as chat:
+            chosen, summary = curate.pick(pool, {"count": 24, "per": {"unit": "month", "n": 2}})
+        self.assertIn("달마다 2장씩", chat.call_args[0][0])
+        self.assertEqual(self._count_by_month(chosen), {1: 2, 2: 2, 3: 2})
+        self.assertEqual([p.id for p, _ in chosen if p.taken_at.month == 1], jan[:2])  # AI 가 먼저 고른 것
+        chosen, _ = curate.pick(pool, {"count": 4, "per": {"unit": "month", "n": 2}})
+        self.assertEqual(len(chosen), 4)  # 총 장 수가 더 적으면 그만큼만
+
+
 class CryptoTest(TestCase):
     def test_round_trip_and_stored_encrypted(self):
         g = Group.objects.create(name="g")

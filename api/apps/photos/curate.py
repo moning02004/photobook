@@ -39,12 +39,25 @@ def _month_range(y: int, m: int) -> tuple[date, date]:
 
 
 def parse_rules(prompt: str, today: date) -> dict:
-    """규칙으로 읽은 {start, end, count} (못 읽은 것은 빠진다)"""
+    """규칙으로 읽은 {start, end, count, per, sharp} (못 읽은 것은 빠진다)"""
     p = prompt.replace(" ", "")
     out: dict = {}
-    m = re.search(r"(\d{1,3})(?:장|개|컷)", p)
+    # '월 2장씩' · '달마다 2장' · '주마다 3장' · '하루 1장씩' → 그 단위마다 몇 장
+    if (m := re.search(r"(월|매월|달마다|매달|한달에?|달에|주마다|매주|한주에?|주에|하루에?|날마다|매일|일마다)(\d{1,2})(?:장|개|컷)", p)) \
+            or (m := re.search(r"(월|달|주|하루|날|일)(?:마다|에|별)?(\d{1,2})(?:장|개|컷)씩", p)):
+        word = m.group(1)
+        unit = "week" if "주" in word else "day" if any(w in word for w in ("하루", "날", "일")) and "달" not in word else "month"
+        out["per"] = {"unit": unit, "n": max(1, min(20, int(m.group(2))))}
+        p_count = p[:m.start()] + p[m.end():]
+    else:
+        p_count = p
+    # 장 수: '총 24장' 이 있으면 그것, 아니면 '씩' 이 붙지 않은 첫 'N장'
+    m = re.search(r"(?:총|모두|전부|합쳐서?)(\d{1,3})(?:장|개|컷)", p_count) or \
+        re.search(r"(\d{1,3})(?:장|개|컷)(?!씩)", p_count)
     if m:
         out["count"] = max(1, min(MAX_COUNT, int(m.group(1))))
+    if re.search(r"흔들리지|안흔들|흔들림없|선명|초점|또렷", p):
+        out["sharp"] = True
     year = None
     if (m := re.search(r"(20\d{2})년", p)):
         year = int(m.group(1))
@@ -105,7 +118,8 @@ def parse_rules(prompt: str, today: date) -> dict:
 
 PARSE_SYSTEM = """너는 가족 사진첩 도우미다. 사용자의 부탁 한 줄에서 포토북 조건을 읽는다.
 오늘은 {today} 이다. 아래 키를 가진 JSON 객체 하나로만 답한다.
-{{"start": "YYYY-MM-DD 또는 null", "end": "YYYY-MM-DD 또는 null", "count": 정수 또는 null,
+{{"start": "YYYY-MM-DD 또는 null", "end": "YYYY-MM-DD 또는 null", "count": "전체 장 수 정수 또는 null",
+  "per": "'월 2장씩'·'주마다 3장'처럼 단위마다 장 수를 말했으면 {{\"unit\": \"month|week|day\", \"n\": 정수}}, 아니면 null",
   "theme": "날짜·장 수를 뺀 주제 (예: '아이가 웃는 사진', '바다'). 그냥 베스트면 빈 문자열",
   "title": "포토북 제목 (한국어 20자 이내, 예: '2026년 10월 베스트')"}}"""
 
@@ -139,17 +153,55 @@ def parse_prompt(prompt: str, today: date | None = None, period: dict | None = N
     if start and end and end < start:
         start, end = end, start
     # 기간이 없으면 기간 없이 (고른 사진 모음 전체에서)
-    count = rules.get("count") or llm.get("count") or DEFAULT_COUNT
+    per = rules.get("per") or _as_per(llm.get("per"))
+    count = rules.get("count") or llm.get("count")
+    if not count and per and start and end:  # '월 2장씩' 만 말했으면 기간 안 단위 수 × 장 수
+        count = per["n"] * len(_units(start, end, per["unit"]))
     try:
-        count = max(1, min(MAX_COUNT, int(count)))
+        count = max(1, min(MAX_COUNT, int(count or DEFAULT_COUNT)))
     except (TypeError, ValueError):
         count = DEFAULT_COUNT
     theme = str(llm.get("theme") or "").strip()[:100]
     if re.fullmatch(r"(베스트|best|좋은 ?사진|잘 나온 ?사진)?", theme, re.I):
         theme = ""
     title = str(llm.get("title") or "").strip()[:40] or default_title(start, end)
-    return {"start": start.isoformat() if start else None, "end": end.isoformat() if end else None,
-            "count": count, "theme": theme, "title": title}
+    out = {"start": start.isoformat() if start else None, "end": end.isoformat() if end else None,
+           "count": count, "theme": theme, "title": title}
+    if per:
+        out["per"] = per
+    if rules.get("sharp"):
+        out["sharp"] = True
+    if llm:
+        out["ai"] = {k: llm.get(k) for k in ("start", "end", "count", "per", "theme", "title") if k in llm}  # AI 가 읽은 그대로
+    return out
+
+
+def _as_per(v) -> dict | None:
+    try:
+        unit, n = v.get("unit"), int(v.get("n"))
+    except (AttributeError, TypeError, ValueError):
+        return None
+    return {"unit": unit, "n": max(1, min(20, n))} if unit in ("month", "week", "day") and n > 0 else None
+
+
+def unit_key(d: datetime | date, unit: str) -> str:
+    """사진이 속한 단위: 월 '2026-10' · 주 '2026-W42' · 날 '2026-10-03'"""
+    if isinstance(d, datetime):
+        d = d.astimezone(KST).date()
+    if unit == "week":
+        y, w, _ = d.isocalendar()
+        return f"{y}-W{w:02d}"
+    return d.isoformat() if unit == "day" else f"{d:%Y-%m}"
+
+
+def _units(start: date, end: date, unit: str) -> list[str]:
+    keys, d = [], start
+    while d <= end and len(keys) < 400:
+        k = unit_key(d, unit)
+        if not keys or keys[-1] != k:
+            keys.append(k)
+        d += timedelta(days=1)
+    return keys
 
 
 def default_title(start: date | None, end: date | None) -> str:
@@ -189,6 +241,13 @@ def pool_size(count: int) -> int:
     return min(settings.AI_MAX_CANDIDATES, max(count * settings.AI_POOL_FACTOR, 36))
 
 
+def _by_unit(photos: list[Photo], unit: str) -> dict[str, list[Photo]]:
+    out: dict[str, list[Photo]] = {}
+    for p in photos:
+        out.setdefault(unit_key(p.taken_at, unit), []).append(p)
+    return out
+
+
 def candidates(group_id: int, criteria: dict, source_ids: list[int] | None = None, limit: int | None = None) -> list[Photo]:
     qs = visible(group_id, source_ids)
     if criteria.get("start"):
@@ -198,10 +257,18 @@ def candidates(group_id: int, criteria: dict, source_ids: list[int] | None = Non
     # 고르기에 쓰는 칸만 (큰 JSON·키는 빼고)
     photos = list(qs.order_by("taken_at").only("id", "taken_at", "sharpness", "dhash", "ai_score", "ai_caption",
                                                "ai_model", "key", "thumb_key", "people", "tags", "filename"))
-    return prefilter(photos, limit or settings.AI_MAX_CANDIDATES)
+    limit = limit or settings.AI_MAX_CANDIDATES
+    sharp = bool(criteria.get("sharp"))
+    per = criteria.get("per")
+    if not per:
+        return prefilter(photos, limit, sharp)
+    # 단위(달·주·날)마다 따로 추린다: 사진이 많은 달이 후보를 다 차지하지 않게
+    groups = _by_unit(photos, per["unit"])
+    each = max(per["n"] + 1, min(per["n"] * settings.AI_POOL_FACTOR, limit // max(len(groups), 1)))
+    return [p for g in groups.values() for p in prefilter(g, each, sharp)]
 
 
-def prefilter(photos: list[Photo], limit: int) -> list[Photo]:
+def prefilter(photos: list[Photo], limit: int, sharp: bool = False) -> list[Photo]:
     """거의 같은 사진은 가장 선명한 것만, 아주 흐린 것은 빼고, 많으면 시간대별로 고르게"""
     kept: list[Photo] = []
     for p in photos:  # 찍은 순서 — 연속 촬영은 붙어 있다
@@ -211,9 +278,10 @@ def prefilter(photos: list[Photo], limit: int) -> list[Photo]:
             kept.append(p)
         elif (p.sharpness or 0) > (twin.sharpness or 0):
             kept[kept.index(twin)] = p
-    sharp = sorted(p.sharpness for p in kept if p.sharpness is not None)
-    if len(sharp) >= 20:
-        floor = sharp[len(sharp) // 10]  # 가장 흐린 10% 빼기
+    values = sorted(p.sharpness for p in kept if p.sharpness is not None)
+    if len(values) >= 10:
+        # 가장 흐린 10% 빼기 ('흔들리지 않은' 이라고 했으면 30%)
+        floor = values[len(values) * (3 if sharp else 1) // 10]
         kept = [p for p in kept if p.sharpness is None or p.sharpness >= floor]
     if len(kept) <= limit:
         return kept
@@ -312,7 +380,7 @@ def _save_scores(batch: list[tuple[Photo, str]], data: dict, model: str) -> None
 # ---- 4. 고르기 ------------------------------------------------------------------
 
 PICK_SYSTEM = """너는 가족 포토북 편집자다. 후보 사진 목록(번호, 찍은 때, 점수, 설명)을 받는다.
-주제에 맞고 잘 나온 사진 {count}장을 고른다. 같은 장면만 몰리지 않게 기간 전체에서 고르게, 점수가 높은 것을 먼저.
+주제에 맞고 잘 나온 사진 {count}장을 고른다. {rule} 점수가 높은 것을 먼저.
 주제: {theme}
 JSON 객체 하나로만 답한다:
 {{"summary": "이 포토북 한두 문장 소개 (한국어)", "picks": [{{"id": 번호, "reason": "고른 이유 한 줄 (한국어, 40자 이내)"}}]}}"""
@@ -321,6 +389,8 @@ JSON 객체 하나로만 답한다:
 def _spread_pick(pool: list[Photo], count: int) -> list[Photo]:
     """점수 순으로, 이미 고른 것과 너무 비슷하거나(dHash) 30초 안에 찍힌 것은 건너뛴다"""
     picked: list[Photo] = []
+    if count <= 0:
+        return picked
     for p in sorted(pool, key=lambda p: (-(p.ai_score if p.ai_score is not None else -1), -(p.sharpness or 0))):
         if any(images.hamming(p.dhash, q.dhash) <= 12 or abs((p.taken_at - q.taken_at).total_seconds()) < 30 for q in picked):
             continue
@@ -333,17 +403,29 @@ def _spread_pick(pool: list[Photo], count: int) -> list[Photo]:
     return picked
 
 
+UNIT_WORD = {"month": "달", "week": "주", "day": "날"}
+
+
 def pick(pool: list[Photo], criteria: dict) -> tuple[list[tuple[Photo, str]], str]:
     count = min(criteria.get("count") or DEFAULT_COUNT, len(pool))
-    shortlist = _spread_pick(pool, min(len(pool), max(count * 3, count + 10)))
+    per = criteria.get("per")
+    groups = _by_unit(pool, per["unit"]) if per else {}
+    if per:  # 단위마다 n장의 세 배씩 후보
+        shortlist = [p for g in groups.values() for p in _spread_pick(g, min(len(g), per["n"] * 3))]
+    else:
+        shortlist = _spread_pick(pool, min(len(pool), max(count * 3, count + 10)))
+    rule = f"반드시 {UNIT_WORD[per['unit']]}마다 {per['n']}장씩 고른다 (사진이 모자란 {UNIT_WORD[per['unit']]}은 있는 만큼)." if per else \
+        "같은 장면만 몰리지 않게 기간 전체에서 고르게."
+    chosen: list[tuple[Photo, str]] = []
+    summary = ""
     if ai.enabled() and shortlist and any(p.ai_caption for p in shortlist):
         lines = [f"{p.id} | {p.taken_at.astimezone(KST):%Y-%m-%d %H:%M} | {p.ai_score if p.ai_score is not None else '-'} | "
                  f"{p.ai_caption or p.filename}{' | 인물: ' + ', '.join(p.people) if p.people else ''}" for p in shortlist]
         try:
-            data = ai.chat_json(PICK_SYSTEM.format(count=count, theme=criteria.get("theme") or "그 기간의 베스트"),
+            data = ai.chat_json(PICK_SYSTEM.format(count=count, rule=rule, theme=criteria.get("theme") or "그 기간의 베스트"),
                                 "번호 | 찍은 때 | 점수 | 설명\n" + "\n".join(lines), max_tokens=2000 + 150 * count)
             by_id = {p.id: p for p in shortlist}
-            chosen, seen = [], set()
+            seen = set()
             for row in data.get("picks") or []:
                 try:
                     pid = int(row.get("id"))
@@ -352,10 +434,34 @@ def pick(pool: list[Photo], criteria: dict) -> tuple[list[tuple[Photo, str]], st
                 if pid in by_id and pid not in seen:
                     seen.add(pid)
                     chosen.append((by_id[pid], str(row.get("reason") or by_id[pid].ai_caption)[:300]))
-            if len(chosen) >= math.ceil(count / 2):
-                for p in _spread_pick([p for p in shortlist if p.id not in seen], count - len(chosen)):
-                    chosen.append((p, p.ai_caption))
-                return chosen[:count], str(data.get("summary") or "")[:1000]
+            summary = str(data.get("summary") or "")[:1000]
+            if not per and len(chosen) < math.ceil(count / 2):
+                chosen, summary = [], ""  # 너무 적게 골랐으면 AI 답은 버리고 점수 순으로
         except ai.AIError as e:
             log.info("고르기 AI 실패, 점수 순으로: %s", e)
-    return [(p, p.ai_caption) for p in shortlist[:count]], ""
+    if per:
+        return _fit_per_unit(chosen, shortlist, per, count), summary
+    taken = {p.id for p, _ in chosen}
+    for p in _spread_pick([p for p in shortlist if p.id not in taken], count - len(chosen)):
+        chosen.append((p, p.ai_caption))
+    return chosen[:count], summary
+
+
+def _fit_per_unit(chosen: list[tuple[Photo, str]], shortlist: list[Photo], per: dict, count: int) -> list[tuple[Photo, str]]:
+    """AI 가 고른 것을 단위마다 n장으로 맞춘다: 넘치면 AI 가 먼저 고른 것부터 n장, 모자라면 그 단위의 점수 순으로 채운다"""
+    unit, n = per["unit"], per["n"]
+    by_unit: dict[str, list[tuple[Photo, str]]] = {}
+    for p, reason in chosen:
+        k = unit_key(p.taken_at, unit)
+        if len(by_unit.setdefault(k, [])) < n:
+            by_unit[k].append((p, reason))
+    for k, group in _by_unit(shortlist, unit).items():
+        have = by_unit.setdefault(k, [])
+        taken = {p.id for p, _ in have}
+        for p in _spread_pick([p for p in group if p.id not in taken], n - len(have)):
+            have.append((p, p.ai_caption))
+    out = [pr for k in sorted(by_unit) for pr in by_unit[k]]
+    if len(out) > count:  # 말한 총 장 수보다 많으면 점수 낮은 것부터 뺀다 (단위는 최대한 고르게)
+        keep = {id(pr) for pr in sorted(out, key=lambda pr: -(pr[0].ai_score or 0))[:count]}
+        out = [pr for pr in out if id(pr) in keep]
+    return out
