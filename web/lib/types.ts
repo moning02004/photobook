@@ -26,7 +26,7 @@ export type SourceKind = "share" | "album" | "library" | "upload"
 export type Source = {
     id: number; kind: SourceKind; kind_label: string; name: string; album_id: number | null; host?: string
     synced_at: string | null; sync_status: "idle" | "running" | "failed"; sync_error: string; weekly_best: boolean
-    photo_count?: number
+    photo_count?: number; remote_count?: number; video_count?: number
 }
 
 export type Per = {unit: "month" | "week" | "day"; n: number}

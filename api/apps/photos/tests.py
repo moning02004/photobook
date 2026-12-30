@@ -279,6 +279,34 @@ class ShareLinkTest(TestCase):
         self.assertIn("/mo/sharing/webapi/", get.call_args_list[1].args[0])
         self.assertEqual(get.call_args_list[1].kwargs["params"]["passphrase"], "Pp1")
 
+    def test_thumbnail_falls_back_to_smaller_size(self):
+        c = Client("https://nas", "a", "p", sid="s")
+        c._versions = {}
+        missing = mock.Mock(status_code=404, headers={"Content-Type": "text/html"})
+        image = mock.Mock(status_code=200, headers={"Content-Type": "image/jpeg"}, content=b"jpg")
+        with mock.patch.object(c.http, "get", side_effect=[missing, image]) as get:
+            self.assertEqual(c.thumbnail(1, "ck"), b"jpg")
+        self.assertEqual([k.kwargs["params"]["size"] for k in get.call_args_list], ["xl", "m"])
+        with mock.patch.object(c.http, "get", side_effect=[missing] * 3), self.assertRaises(SynologyError) as err:
+            c.thumbnail(1, "ck")
+        self.assertIn("HTTP 404", str(err.exception))  # 코드 0 대신 무슨 답이었는지
+
+    def test_expired_session_uses_session_another_thread_renewed(self):
+        c = Client("https://nas", "a", "p", sid="old")
+        c._versions = {}
+        expired = mock.Mock(status_code=200, headers={"Content-Type": "application/json"},
+                            json=mock.Mock(return_value={"success": False, "error": {"code": 119}}))
+        image = mock.Mock(status_code=200, headers={"Content-Type": "image/jpeg"}, content=b"jpg")
+
+        def get(url, params, **kw):
+            if params["_sid"] == "old":
+                c.sid = "new"  # 그사이 다른 스레드가 다시 로그인했다
+                return expired
+            return image
+        with mock.patch.object(c.http, "get", side_effect=get), mock.patch.object(c, "login") as login:
+            self.assertEqual(c.thumbnail(1, "ck"), b"jpg")
+        login.assert_not_called()
+
     def test_client_relogins_once_on_expired_session(self):
         c = Client("https://nas", "a", "p", sid="old")
         c._versions = {}
@@ -514,6 +542,13 @@ class FlowTest(Base):
         self.assertEqual(Photo.objects.filter(ai_score__isnull=True).count(), 2)  # 건너뛴 묶음만 점수 없음
         self.assertTrue(all(k.get("max_tokens") for k in seen_kw))  # 모든 부름에 답 길이 상한
         self.assertTrue(all(k.get("timeout") for k in photo_kw))  # 사진 묶음은 기다림 상한도
+
+    def test_counts_nas_photos_and_skipped_videos(self):
+        self.fake.items.append(Item(id=900, filename="MOV.mp4", taken_at=datetime(2026, 10, 9, tzinfo=UTC), width=1, height=1,
+                                    cache_key="v", type="video", filesize=1, exif={}, tags=[], people=[]))
+        self.add_share()
+        s = self.api.get(f"/api/groups/{self.group.id}/sources").json()[0]
+        self.assertEqual((s["photo_count"], s["remote_count"], s["video_count"]), (5, 5, 1))
 
     def test_cut_off_job_is_reported(self):
         self.add_share()

@@ -18,6 +18,7 @@ API 버전은 NAS 마다 다를 수 있어 SYNO.API.Info 로 한 번 물어 본 
 import json
 import logging
 import re
+import threading
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from urllib.parse import urlparse
@@ -151,6 +152,9 @@ class Client:
         self._share_ready = False
         # 공유 링크 손님은 NAS 에 따라 /webapi 또는 /mo/sharing/webapi 로 받는다 (처음 것이 안 되면 바꿔 본다)
         self._prefix = ""
+        # 미리보기를 여러 스레드가 함께 받는다: 세션이 끝나면 한 스레드만 다시 로그인하고 나머지는 새 세션으로 다시
+        self._login_lock = threading.Lock()
+        self._local = threading.local()
 
     # ---- 기본 ----------------------------------------------------------------
 
@@ -235,7 +239,11 @@ class Client:
             ctype = r.headers.get("Content-Type", "")
             if r.status_code == 200 and "json" not in ctype:
                 return r
-            body = r.json() if "json" in ctype else {}
+            if "json" not in ctype:
+                status = r.status_code
+                r.close()
+                raise SynologyError(f"NAS 가 파일을 주지 않았어요 (HTTP {status}).", status)
+            body = r.json()
             r.close()
         else:
             try:
@@ -245,14 +253,17 @@ class Client:
         if body.get("success"):
             return body.get("data") or {}
         code = int((body.get("error") or {}).get("code") or 0)
-        if code in (106, 107, 119) and auth and self.account and not getattr(self, "_retrying", False):
-            self.sid = ""
-            self._retrying = True
+        if code in (106, 107, 119) and auth and self.account and not getattr(self._local, "retrying", False):
+            used = params.pop("_sid", None)
+            with self._login_lock:
+                if self.sid == used:  # 다른 스레드가 이미 새로 로그인했으면 그 세션을 쓴다
+                    self.sid = ""
+                    self.login()
+            self._local.retrying = True
             try:
-                params.pop("_sid", None)
                 return self._send(url, params, auth=auth, method=method, files=files, stream=stream)
             finally:
-                self._retrying = False
+                self._local.retrying = False
         raise SynologyError(ERRORS.get(code, f"NAS 가 요청을 거절했어요 (코드 {code})."), code)
 
     def call(self, api: str, method: str, http: str = "GET", *, stream: bool = False, **params):
@@ -296,11 +307,20 @@ class Client:
             offset += page
 
     def thumbnail(self, item_id: int, cache_key: str, size: str = "xl") -> bytes:
-        r = self._stream("SYNO.Foto.Thumbnail", "get", id=item_id, cache_key=cache_key, type="unit", size=size)
-        try:
-            return r.content
-        finally:
-            r.close()
+        """큰 미리보기가 아직 없거나(색인 중·특이한 형식) 못 주면 작은 것으로"""
+        sizes = [size] + [s for s in ("m", "sm") if s != size]
+        for i, s in enumerate(sizes):
+            try:
+                r = self._stream("SYNO.Foto.Thumbnail", "get", id=item_id, cache_key=cache_key, type="unit", size=s)
+            except SynologyError as e:
+                if e.code in (105, 106, 107, 119) or i == len(sizes) - 1:
+                    raise
+                continue
+            try:
+                return r.content
+            finally:
+                r.close()
+        raise SynologyError("NAS 가 미리보기를 주지 않았어요.")
 
     def download(self, item_id: int):
         """원본 사진 (스트림 응답, 쓰고 나면 close)"""

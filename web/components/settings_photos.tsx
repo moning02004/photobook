@@ -130,7 +130,7 @@ export function SourcesSection({group}: {group: Group}) {
                             <span className="flex-1 min-w-0">
                                 <span className="block text-[14.5px] font-bold text-ink truncate">{s.name}</span>
                                 <span className={`block text-[12px] ${s.sync_status === "failed" ? "text-bad" : "text-ink3"}`}>
-                                    {s.kind_label}{s.host ? ` · ${s.host}` : ""} · {s.photo_count ?? 0}장{s.kind === "upload" ? "" : ` · ${s.sync_status === "running" ? "가져오는 중…" : s.sync_status === "failed" ? s.sync_error : `확인 ${ago(s.synced_at)}`}`}
+                                    {s.kind_label}{s.host ? ` · ${s.host}` : ""} · {countText(s)}{s.kind === "upload" ? "" : ` · ${s.sync_status === "running" ? "가져오는 중…" : s.sync_status === "failed" ? s.sync_error : `확인 ${ago(s.synced_at)}`}`}
                                 </span>
                             </span>
                             {s.kind !== "upload" ? (
@@ -205,7 +205,7 @@ function AddSourceSheet({open, onClose, group, onDone}: {open: boolean; onClose:
                                 {albums?.map((a) => (
                                     <button key={a.id} type="button" onClick={() => setAlbumId(a.id)}
                                             className={`w-full text-left px-4 py-3 text-[14px] cursor-pointer ${albumId === a.id ? "bg-accent-soft text-accent-text font-bold" : "text-ink"}`}>
-                                        {a.name} <span className="text-ink4 text-[12px]">{a.item_count}장</span>
+                                        {a.name} <span className="text-ink4 text-[12px]">{a.item_count}개</span>
                                     </button>
                                 ))}
                             </div>
@@ -257,4 +257,13 @@ export function CoverSection({group}: {group: Group}) {
             </Card>
         </>
     );
+}
+
+// 가져온 수 (NAS 에 더 있으면 '/ 전체') · 빼고 온 동영상
+function countText(s: Source): string {
+    const got = s.photo_count ?? 0;
+    let out = `${got.toLocaleString()}장`;
+    if (s.remote_count != null && s.remote_count > got) out += ` / ${s.remote_count.toLocaleString()}장`;
+    if (s.video_count) out += ` · 동영상 ${s.video_count.toLocaleString()}개 제외`;
+    return out;
 }

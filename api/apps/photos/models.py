@@ -29,6 +29,9 @@ class Source(models.Model):
     sync_status = models.CharField(max_length=10, default="idle")  # idle | running | failed
     sync_started_at = models.DateTimeField(null=True, blank=True)
     sync_error = models.CharField(max_length=300, blank=True)
+    # 공유 링크·앨범을 마지막으로 다 훑었을 때 NAS 에 있던 사진 수와 빼고 온 동영상 수 (가져온 수와 견주어 보여 준다)
+    remote_count = models.IntegerField(null=True, blank=True)
+    video_count = models.IntegerField(null=True, blank=True)
     # 가장 최근에 찍힌 사진 시각 — 다음 확인은 이것보다 조금 앞부터만 본다
     newest_taken_at = models.DateTimeField(null=True, blank=True)
     # 매주 이 모음에서 '이번 주 베스트'를 자동으로 만든다

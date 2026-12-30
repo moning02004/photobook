@@ -25,6 +25,8 @@ def source_json(s: Source, photo_count: int | None = None) -> dict:
         data["host"] = urlparse(s.link).netloc
     if photo_count is not None:
         data["photo_count"] = photo_count
+    if s.remote_count is not None:
+        data["remote_count"], data["video_count"] = s.remote_count, s.video_count or 0
     return data
 
 

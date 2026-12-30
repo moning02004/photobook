@@ -8,6 +8,7 @@
 """
 import logging
 import uuid
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 
@@ -77,7 +78,9 @@ def sync(source_id: int) -> int:
         else:
             since = timezone.now() - timedelta(days=INITIAL_DAYS)
         album_id = source.album_id if source.kind == Source.ALBUM else None
-        fresh = [it for it in client.iter_items(album_id=album_id, since=since) if it.type != "video"]
+        listed = list(client.iter_items(album_id=album_id, since=since))
+        fresh = [it for it in listed if it.type != "video"]
+        counts = {"remote_count": len(fresh), "video_count": len(listed) - len(fresh)} if since is None else {}
         known = set(Photo.objects.filter(source=source, external_id__in=[it.id for it in fresh])
                     .values_list("external_id", flat=True))
         new_items = [it for it in fresh if it.id not in known]
@@ -96,10 +99,15 @@ def sync(source_id: int) -> int:
         done = [r for r in results if isinstance(r, dict)]
         failed = [r for r in results if isinstance(r, str)]
         Photo.objects.bulk_update([Photo(**d) for d in done], ["key", "thumb_key", "sharpness", "dhash"], batch_size=200)
-        error = f"사진 {len(failed)}장의 미리보기를 받지 못했어요: {failed[0]}"[:300] if failed else ""
+        error = ""
+        if failed:
+            reason, n = Counter(failed).most_common(1)[0]
+            log.warning("모음 %s: 미리보기 %d장 실패 %s", source.id, len(failed), Counter(failed).most_common(3))
+            error = (f"사진 {len(failed)}장의 미리보기를 받지 못했어요 ({reason}"
+                     f"{f' 외 {len(failed) - n}장은 다른 이유' if n < len(failed) else ''}). 다음 확인 때 다시 받아요.")[:300]
         newest = max((it.taken_at for it in fresh if it.taken_at), default=source.newest_taken_at)
         Source.objects.filter(id=source.id).update(sync_status="failed" if failed and not done else "idle",
-                                                   sync_error=error, synced_at=now, newest_taken_at=newest)
+                                                   sync_error=error, synced_at=now, newest_taken_at=newest, **counts)
         if source.kind != Source.SHARE:
             NasConnection.objects.filter(group_id=source.group_id).update(last_ok_at=now, last_error="")
         if done:
