@@ -1,8 +1,9 @@
 """가져온 키즈노트 사진을 NAS 의 '키즈노트' 앨범에 넣는다 (있으면 거기에, 없으면 만들어서).
 
 1. 아직 안 올린 사진 원본을 개인 공간 /home/Photos/키즈노트/<아이 이름>/ 에 올린다 (File Station).
-2. Synology Photos 가 색인하면 그 폴더의 사진 번호를 파일 이름으로 찾는다 (색인 전이면 다음 확인 때 다시).
+2. LINK_AFTER 초 뒤(색인할 틈을 준다) 그 폴더의 사진 번호를 파일 이름으로 찾는다. 아직 색인 전인 것은 다시 그만큼 뒤에.
 3. 앨범을 이름으로 찾거나 만들고, 아직 안 넣은 사진을 넣는다.
+서버가 그사이 다시 켜져 예약이 사라져도 tick(15분마다)이 남은 것을 넣는다.
 """
 import logging
 from pathlib import Path
@@ -16,6 +17,8 @@ from apps.synology.models import nas_of
 log = logging.getLogger(__name__)
 ROOT = "/home/Photos"   # File Station 경로 — Synology Photos 개인 공간의 맨 위
 UPLOAD_BATCH = 300      # 한 번 확인에 올리는 수 (나머지는 다음에)
+LINK_AFTER = 300        # 올리고 앨범에 넣기까지 기다리는 초
+LINK_TRIES = 6          # 예약해서 다시 보는 횟수 (그 뒤는 tick 이)
 
 
 def _safe(text: str) -> str:
@@ -23,7 +26,7 @@ def _safe(text: str) -> str:
 
 
 def save(account: KidsnoteAccount, source: Source) -> str:
-    """경고 한 줄 (없으면 빈 문자열). NAS 가 없거나 끈 경우 아무것도 안 한다"""
+    """올리기만 하고 앨범에 넣기는 LINK_AFTER 뒤로 예약한다. 경고 한 줄 (없으면 빈 문자열). NAS 가 없거나 끄면 아무것도 안 한다"""
     if account.nas_save == KidsnoteAccount.NAS_OFF:
         return ""
     nas = nas_of(source.group_id)
@@ -41,11 +44,48 @@ def save(account: KidsnoteAccount, source: Source) -> str:
             name = f"{p.note.date:%Y-%m-%d}_{p.note.kind}_{p.id}{ext}"
             client.upload(folder, name, storage.get_bytes(p.original_key))
             Photo.objects.filter(id=p.id).update(nas_file=f"{folder}/{name}")
-        _link(client, account, source, rel)
     except SynologyError as e:
         log.warning("키즈노트 → NAS 실패: %s", e)
         return f"NAS '{account.nas_album_name}' 앨범에 넣지 못했어요: {e}"[:300]
+    if pending(source):
+        schedule_link(source.id)
     return ""
+
+
+def pending(source: Source) -> bool:
+    return Photo.objects.filter(source=source, nas_in_album=False).exclude(nas_file="").exists()
+
+
+def schedule_link(source_id: int, tries: int = LINK_TRIES) -> None:
+    from apps.photos import jobs
+    jobs.later(LINK_AFTER, link_source, source_id, tries)
+
+
+def link_source(source_id: int, tries: int = 0) -> None:
+    """올려 둔 사진을 '키즈노트' 앨범에 넣기 (키즈노트에는 묻지 않는다 — NAS 만)"""
+    from django.db import close_old_connections
+    close_old_connections()
+    source = Source.objects.filter(id=source_id, kind=Source.KIDSNOTE).first()
+    account = KidsnoteAccount.objects.filter(group_id=source.group_id).first() if source else None
+    nas = nas_of(source.group_id) if source else None
+    if not (source and account and nas) or account.nas_save == KidsnoteAccount.NAS_OFF:
+        return
+    try:
+        _link(nas.client(), account, source, f"/{_safe(account.nas_album_name)}/{_safe(source.name)}")
+    except SynologyError as e:
+        log.warning("키즈노트 → NAS 앨범 넣기 실패: %s", e)
+        Source.objects.filter(id=source.id).update(sync_error=f"NAS '{account.nas_album_name}' 앨범에 넣지 못했어요: {e}"[:300])
+    if tries > 1 and pending(source):
+        schedule_link(source.id, tries - 1)  # 아직 색인 전인 것
+
+
+def link_pending() -> int:
+    """tick 에서: 앨범에 아직 못 넣은 사진이 있는 키즈노트 모음 (예약이 사라졌을 때를 위해)"""
+    ids = list(Photo.objects.filter(source__kind=Source.KIDSNOTE, nas_in_album=False).exclude(nas_file="")
+               .values_list("source_id", flat=True).distinct())
+    for sid in ids:
+        link_source(sid)
+    return len(ids)
 
 
 def _link(client, account: KidsnoteAccount, source: Source, rel: str) -> None:

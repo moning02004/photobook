@@ -129,6 +129,14 @@ class FlowTest(Base):
         p = mock.patch.object(KidsnoteAccount, "client", return_value=self.kn)
         p.start()
         self.addCleanup(p.stop)
+        self.delays = []
+
+        def later(seconds, fn, *args):  # 예약한 일은 테스트에서 바로
+            self.delays.append(seconds)
+            fn(*args)
+        p2 = mock.patch("apps.photos.jobs.later", side_effect=later)
+        p2.start()
+        self.addCleanup(p2.stop)
 
     def connect(self, **extra):
         with mock.patch.object(kn.Client, "login", return_value="sess"), mock.patch.object(kn.Client, "check", return_value={}):
@@ -188,11 +196,29 @@ class FlowTest(Base):
         self.assertEqual(nas.albums, {"키즈노트": 77})
         self.assertTrue(all(p.nas_in_album and p.nas_item_id for p in album_photos))
         self.assertEqual(KidsnoteAccount.objects.get().nas_album_id, 77)
+        self.assertEqual(self.delays[0], 300)  # 올리고 5분 뒤에 앨범에 넣는다
         # 다음 확인에 다시 넣지 않는다
         before = list(nas.added)
         with mock.patch.object(NasConnection, "client", return_value=nas):
             sync.sync(src.id)
         self.assertEqual(nas.added, before)
+
+    def test_unindexed_photos_are_retried_later_and_by_tick(self):
+        from django.core.management import call_command
+        NasConnection.objects.create(group=self.group, base_url="https://nas", account="a", password="p")
+        nas = FakeNas()
+        nas.folder_id = lambda path: None  # 아직 색인 전
+        with mock.patch.object(NasConnection, "client", return_value=nas):
+            self.connect()
+            src = self.add_child()
+        self.assertEqual(self.delays, [300] * 6)  # 5분마다 여섯 번 다시 보고 멈춘다
+        self.assertFalse(nas.albums)
+        del nas.folder_id  # 이제 색인됨
+        with mock.patch.object(NasConnection, "client", return_value=nas), mock.patch("apps.photos.sync.due_sources",
+                                                                                     return_value=Source.objects.none()):
+            call_command("tick", stdout=open("/dev/null", "w"))
+        self.assertEqual(nas.albums, {"키즈노트": 77})
+        self.assertFalse(Photo.objects.filter(source=src, nas_in_album=False).exclude(nas_file="").exists())
 
     def test_existing_nas_album_is_reused_and_all_photos(self):
         NasConnection.objects.create(group=self.group, base_url="https://nas", account="a", password="p")

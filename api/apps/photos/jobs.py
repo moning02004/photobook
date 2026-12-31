@@ -55,6 +55,13 @@ def submit(fn, *args) -> None:
     transaction.on_commit(start)
 
 
+def later(seconds: float, fn, *args) -> None:
+    """몇 초 뒤에 일꾼에게 (프로세스가 내려가면 사라진다 — 꼭 해야 하는 일은 tick 이 다시 본다)"""
+    t = threading.Timer(seconds, lambda: _pool.submit(fn, *args))
+    t.daemon = True
+    t.start()
+
+
 def _tracked(fn, model, obj_id, *rest):
     try:
         fn(obj_id, *rest)

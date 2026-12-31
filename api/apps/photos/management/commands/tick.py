@@ -17,6 +17,8 @@ class Command(BaseCommand):
         total = 0
         for sid in sync.due_sources().values_list("id", flat=True):
             total += sync.sync(sid)
+        from apps.kidsnote import nas as kidsnote_nas
+        kidsnote_nas.link_pending()  # 키즈노트 사진 중 NAS 앨범에 아직 못 넣은 것
         made = jobs.weekly_best()
         removed = jobs.cleanup_exports()
         self.stdout.write(f"새 사진 {total}장 · 주간 베스트 {len(made)}개 · zip 정리 {removed}개")
