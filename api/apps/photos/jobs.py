@@ -284,12 +284,21 @@ def run_export(export_id: int) -> None:
             tmp.unlink(missing_ok=True)
 
 
+def nas_item(p: Photo) -> int | None:
+    """이 사진의 내 NAS 사진 번호 (없으면 None)"""
+    if p.source.kind in (Source.ALBUM, Source.LIBRARY):
+        return p.external_id
+    if p.source.kind == Source.KIDSNOTE:
+        return p.nas_item_id
+    return None
+
+
 def _to_album(client, nas, book: Book, photos: list[Photo], progress) -> dict:
     """NAS 에 있는 사진은 그대로 앨범에 묶는다. 보정본·직접 올린 사진은 업로드 폴더에 올려 두고 알린다
     (Synology Photos 가 새 파일을 색인한 뒤에야 앨범에 넣을 수 있어서)"""
-    # 공유 링크 사진은 남의 공간일 수 있어 번호로 묶지 않고 올린다
-    in_place = [p for p in photos if p.external_id and not p.edited_key and p.source.kind != Source.SHARE]
-    on_nas = [p.external_id for p in in_place]
+    # 공유 링크 사진은 남의 공간일 수 있어 번호로 묶지 않고 올린다. 키즈노트 사진은 NAS 에 올라간 번호로
+    in_place = [p for p in photos if not p.edited_key and nas_item(p)]
+    on_nas = [nas_item(p) for p in in_place]
     others = [p for p in photos if p not in in_place]
     result: dict = {"in_album": len(on_nas), "uploaded": 0}
     if on_nas:

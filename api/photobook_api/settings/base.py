@@ -38,6 +38,7 @@ INSTALLED_APPS = [
     "apps.groups",
     "apps.synology",
     "apps.photos",
+    "apps.kidsnote",
 ]
 
 MIDDLEWARE = [
@@ -207,6 +208,11 @@ SYNOLOGY_VERIFY_SSL = env_flag("SYNOLOGY_VERIFY_SSL", True)
 SYNOLOGY_TIMEOUT_SECONDS = float(os.environ.get("SYNOLOGY_TIMEOUT_SECONDS", "30"))
 # 새 사진 확인 주기(분). 0 이면 화면을 열 때만 확인
 SYNC_INTERVAL_MINUTES = int(os.environ.get("SYNC_INTERVAL_MINUTES", "60"))
+# 키즈노트: 비공식 주소라 천천히 — 새 글 확인 간격(분)·요청 사이 간격(초)·한 쪽 크기
+KIDSNOTE_INTERVAL_MINUTES = int(os.environ.get("KIDSNOTE_INTERVAL_MINUTES", "360"))
+KIDSNOTE_PAUSE_SECONDS = float(os.environ.get("KIDSNOTE_PAUSE_SECONDS", "0.7"))
+KIDSNOTE_TIMEOUT_SECONDS = float(os.environ.get("KIDSNOTE_TIMEOUT_SECONDS", "30"))
+KIDSNOTE_PAGE_SIZE = int(os.environ.get("KIDSNOTE_PAGE_SIZE", "50"))
 
 # ---- DB 암호화 ---------------------------------------------------------------
 # NAS 비밀번호·공유 링크·세션처럼 DB 가 새어도 쓰이면 안 되는 값을 이 키로 암호화한다 (apps/photos/crypto.py).

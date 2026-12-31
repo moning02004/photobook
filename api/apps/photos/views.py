@@ -17,8 +17,8 @@ from apps.files import images, storage
 from apps.groups.access import membership, owner
 from apps.groups.models import Group, Membership
 from apps.photos import crypto, jobs, sync
-from apps.photos.models import Book, BookItem, Export, Photo, Source
-from apps.photos.serializers import book_json, export_json, photo_json, source_json
+from apps.photos.models import Book, BookItem, Export, Note, Photo, Source
+from apps.photos.serializers import book_json, export_json, note_json, photo_json, source_json
 from apps.synology.client import SynologyError, parse_share_link
 from apps.synology.models import NasConnection, nas_of
 
@@ -436,6 +436,9 @@ class BookDetailView(APIView):
         cover = next((it.photo for it in items if it.is_cover), items[0].photo if items else None)
         return Response(book_json(b, cover, len(items)) | {
             "items": [photo_json(it.photo, it.reason) | {"is_cover": it.is_cover} for it in items],
+            # 고른 사진이 붙어 있던 키즈노트 알림장·앨범 글 (그날 선생님이 쓴 말)
+            "notes": [note_json(n) for n in Note.objects.filter(id__in={it.photo.note_id for it in items if it.photo.note_id})
+                      .order_by("date", "id")],
             "exports": [export_json(e) for e in exports],
             "source_ids": list(b.sources.values_list("id", flat=True)),
         })

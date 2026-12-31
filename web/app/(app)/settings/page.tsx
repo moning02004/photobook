@@ -8,6 +8,7 @@ import {LuCheck, LuCopy, LuCrown, LuDownload, LuLogOut, LuPlus, LuRefreshCw, LuU
 import {ask, askText} from "@/components/dialog";
 import {useAppDownloadUrl} from "@/components/app_download";
 import {GroupForms} from "@/components/group_forms";
+import {KidsnoteSection} from "@/components/settings_kidsnote";
 import {CoverSection, NasSection, SourcesSection} from "@/components/settings_photos";
 import {Button, Card, Field, PageHeader, SectionTitle, Sheet, inputClass} from "@/components/ui";
 import {api, logout, toastError} from "@/lib/api";
@@ -167,6 +168,7 @@ export default function SettingsPage() {
 
             <SourcesSection group={group}/>
             <NasSection group={group}/>
+            <KidsnoteSection group={group}/>
             <CoverSection group={group}/>
 
             <SectionTitle>내 그룹</SectionTitle>

@@ -28,6 +28,8 @@ THUMB_WORKERS = 4
 
 
 def client_for(source: Source) -> Client:
+    if source.kind in (Source.KIDSNOTE, Source.UPLOAD):
+        raise SynologyError("이 사진은 NAS 에서 받지 않아요.")
     if source.kind == Source.SHARE:
         base, passphrase = parse_share_link(source.link)
         nas = nas_of(source.group_id)
@@ -68,6 +70,8 @@ def sync(source_id: int) -> int:
     if not claimed:
         return 0
     source = Source.objects.get(id=source_id)
+    if source.kind == Source.KIDSNOTE:
+        return _sync_kidsnote(source)
     try:
         client = client_for(source)
         if source.kind != Source.LIBRARY:
@@ -123,6 +127,33 @@ def sync(source_id: int) -> int:
         return 0
 
 
+def _sync_kidsnote(source: Source) -> int:
+    from apps.kidsnote import nas as kidsnote_nas
+    from apps.kidsnote import sync as kidsnote_sync
+    from apps.kidsnote.client import KidsnoteError
+    from apps.kidsnote.models import KidsnoteAccount
+    now = timezone.now()
+    try:
+        added, warning = kidsnote_sync.run(source)
+        account = KidsnoteAccount.objects.get(group_id=source.group_id)
+        KidsnoteAccount.objects.filter(id=account.id).update(last_ok_at=now, last_error="")
+        warning = warning or kidsnote_nas.save(account, source)
+    except KidsnoteError as e:
+        KidsnoteAccount.objects.filter(group_id=source.group_id).update(last_error=str(e)[:300])
+        Source.objects.filter(id=source.id).update(sync_status="failed", sync_error=str(e)[:300], synced_at=now)
+        return 0
+    except Exception:
+        log.exception("키즈노트 가져오기 %s 실패", source.id)
+        Source.objects.filter(id=source.id).update(sync_status="failed", sync_error="키즈노트를 가져오지 못했어요.",
+                                                   synced_at=now)
+        return 0
+    newest = Photo.objects.filter(source=source).order_by("-taken_at").values_list("taken_at", flat=True).first()
+    Source.objects.filter(id=source.id).update(sync_status="idle", sync_error=warning, synced_at=now, newest_taken_at=newest)
+    if added:
+        _notify_new(source, added)
+    return added
+
+
 def _notify_new(source: Source, count: int) -> None:
     from apps.groups.models import Membership
     from apps.sso import together
@@ -134,6 +165,9 @@ def _notify_new(source: Source, count: int) -> None:
 
 def due_sources():
     """확인할 때가 된 출처 (SYNC_INTERVAL_MINUTES 마다)"""
-    minutes = settings.SYNC_INTERVAL_MINUTES or 60
-    cutoff = timezone.now() - timedelta(minutes=minutes)
-    return Source.objects.exclude(kind=Source.UPLOAD).filter(Q(synced_at__isnull=True) | Q(synced_at__lt=cutoff))
+    now = timezone.now()
+    cutoff = now - timedelta(minutes=settings.SYNC_INTERVAL_MINUTES or 60)
+    slow = now - timedelta(minutes=settings.KIDSNOTE_INTERVAL_MINUTES or 360)  # 비공식 주소라 드물게
+    return Source.objects.exclude(kind=Source.UPLOAD).filter(
+        Q(synced_at__isnull=True) | (~Q(kind=Source.KIDSNOTE) & Q(synced_at__lt=cutoff))
+        | Q(kind=Source.KIDSNOTE, synced_at__lt=slow))

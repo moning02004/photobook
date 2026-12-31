@@ -3,7 +3,7 @@
 import {useQuery, useQueryClient} from "@tanstack/react-query";
 import Link from "next/link";
 import {useParams, useRouter} from "next/navigation";
-import {useEffect, useMemo, useRef, useState} from "react";
+import {Fragment, useEffect, useMemo, useRef, useState} from "react";
 import toast from "react-hot-toast";
 import {
     LuAlbum, LuArrowLeft, LuArrowRight, LuCheck, LuDownload, LuFileArchive, LuFolderUp, LuPencil, LuPlus, LuRefreshCw,
@@ -17,7 +17,7 @@ import {api, toastError} from "@/lib/api";
 import {ago, periodText} from "@/lib/format";
 import {useCurrentGroup} from "@/lib/group";
 import {usePhotos} from "@/lib/photos";
-import type {BookDetail, Criteria, Export, ExportKind, Photo} from "@/lib/types";
+import type {BookDetail, Criteria, Export, ExportKind, Note, Photo} from "@/lib/types";
 
 const EXPORTS: {kind: ExportKind; label: string; desc: string; icon: typeof LuAlbum; nas: boolean}[] = [
     {kind: "zip", label: "기기에 받기", desc: "zip 파일로 이 기기에 저장해요", icon: LuDownload, nas: false},
@@ -100,6 +100,10 @@ export default function BookPage() {
     };
 
     const items = editing ?? b.items;
+    // 키즈노트 글: 그 글에 붙은 사진 중 첫 사진 앞에 한 번만
+    const notesById = new Map((b.notes ?? []).map((n) => [n.id, n]));
+    const noteFirst = new Map<number, number>();
+    for (const p of items) if (p.note_id && !noteFirst.has(p.note_id)) noteFirst.set(p.note_id, p.id);
     return (
         <div>
             <PageHeader back="/books" title={b.title} right={
@@ -152,7 +156,11 @@ export default function BookPage() {
                         </SectionTitle>
                         <div className="grid grid-cols-2 gap-3">
                             {items.map((p, i) => (
-                                <figure key={p.id} className="min-w-0">
+                                <Fragment key={p.id}>
+                                {!editing && p.note_id && noteFirst.get(p.note_id) === p.id && notesById.get(p.note_id) ? (
+                                    <NoteCard note={notesById.get(p.note_id)!}/>
+                                ) : null}
+                                <figure className="min-w-0">
                                     <div className="relative rounded-xl overflow-hidden">
                                         {editing ? <Tile p={p}/> : <Tile p={p} onClick={() => setViewing(i)}/>}
                                         {(editing ? cover === p.id : p.is_cover) ? (
@@ -169,6 +177,7 @@ export default function BookPage() {
                                     </div>
                                     {p.reason && !editing ? <figcaption className="mt-1.5 text-[12px] leading-snug text-ink2 line-clamp-2">{p.reason}</figcaption> : null}
                                 </figure>
+                                </Fragment>
                             ))}
                             {editing ? (
                                 <button onClick={() => setAddOpen(true)}
@@ -318,5 +327,31 @@ function RetrySheet({open, onClose, book}: {open: boolean; onClose: () => void; 
             <Button onClick={go} busy={busy} disabled={!prompt.trim() && !!book.prompt} className="w-full mt-3"><LuRefreshCw size={17}/>다시 고르기</Button>
             <p className="mt-3 text-center text-[12px] text-ink4"><Link href="/photos">사진 보기</Link></p>
         </Sheet>
+    );
+}
+
+const WEEKDAY = ["일", "월", "화", "수", "목", "금", "토"];
+
+// 키즈노트: 그날 선생님이 쓴 글 (그 글에 붙은 첫 사진 앞에)
+function NoteCard({note}: {note: Note}) {
+    const [open, setOpen] = useState(false);
+    const [y, m, d] = note.date.split("-").map(Number);
+    const day = `${m}월 ${d}일 (${WEEKDAY[new Date(y, m - 1, d).getDay()]})`;
+    const long = note.content.length > 140;
+    return (
+        <div className="col-span-2 rounded-2xl bg-fill px-4 py-3.5">
+            <p className="text-[12.5px] font-semibold text-ink3">
+                {day} · {note.kind === "album" ? "앨범" : "알림장"}{note.author ? ` · ${note.author}` : ""}
+            </p>
+            {note.title ? <p className="mt-1 text-[14.5px] font-bold text-ink">{note.title}</p> : null}
+            {note.content ? (
+                <p className={`mt-1 text-[14px] leading-relaxed text-ink2 whitespace-pre-line ${open ? "" : "line-clamp-4"}`}>{note.content}</p>
+            ) : null}
+            {long ? (
+                <button type="button" onClick={() => setOpen((v) => !v)} className="mt-1 text-[12.5px] font-semibold text-accent cursor-pointer">
+                    {open ? "접기" : "더 보기"}
+                </button>
+            ) : null}
+        </div>
     );
 }

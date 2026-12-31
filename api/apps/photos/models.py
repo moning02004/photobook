@@ -12,8 +12,9 @@ from apps.photos.crypto import EncryptedTextField
 
 class Source(models.Model):
     """사진을 가져오는 곳 하나"""
-    SHARE, ALBUM, LIBRARY, UPLOAD = "share", "album", "library", "upload"
-    KINDS = [(SHARE, "공유 링크"), (ALBUM, "NAS 앨범"), (LIBRARY, "NAS 개인 공간 전체"), (UPLOAD, "직접 올림")]
+    SHARE, ALBUM, LIBRARY, UPLOAD, KIDSNOTE = "share", "album", "library", "upload", "kidsnote"
+    KINDS = [(SHARE, "공유 링크"), (ALBUM, "NAS 앨범"), (LIBRARY, "NAS 개인 공간 전체"), (UPLOAD, "직접 올림"),
+             (KIDSNOTE, "키즈노트")]
 
     group = models.ForeignKey(Group, on_delete=models.CASCADE, related_name="sources")
     kind = models.CharField(max_length=10, choices=KINDS)
@@ -22,6 +23,9 @@ class Source(models.Model):
     link = EncryptedTextField(blank=True, default="")
     link_index = models.CharField(max_length=40, blank=True, default="", db_index=True)
     album_id = models.BigIntegerField(null=True, blank=True)
+    # 키즈노트: 아이 번호와 원 등록 번호 (요청 머리에 넣는다)
+    child_id = models.BigIntegerField(null=True, blank=True)
+    enrollment_id = models.BigIntegerField(null=True, blank=True)
     created_by = models.ForeignKey(User, null=True, on_delete=models.SET_NULL, related_name="+")
     created_at = models.DateTimeField(auto_now_add=True)
     # 새 사진 확인
@@ -43,6 +47,25 @@ class Source(models.Model):
 
     def __str__(self):
         return f"{self.name} ({self.kind})"
+
+
+class Note(models.Model):
+    """키즈노트 알림장·앨범 한 편: 그날 선생님이 쓴 글 (본문은 암호화). 사진은 Photo.note 로 붙는다"""
+    REPORT, ALBUM = "report", "album"
+    KINDS = [(REPORT, "알림장"), (ALBUM, "앨범")]
+
+    source = models.ForeignKey(Source, on_delete=models.CASCADE, related_name="notes")
+    kind = models.CharField(max_length=10, choices=KINDS)
+    external_id = models.BigIntegerField()
+    date = models.DateField(db_index=True)
+    title = models.CharField(max_length=200, blank=True)
+    content = EncryptedTextField(blank=True, default="")
+    author = models.CharField(max_length=80, blank=True)
+    modified = models.CharField(max_length=80, blank=True)   # 바뀌었는지 보는 값
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["source", "kind", "external_id"], name="uq_note_source_kind_ext")]
 
 
 class Photo(models.Model):
@@ -73,6 +96,11 @@ class Photo(models.Model):
     ai_model = models.CharField(max_length=80, blank=True)
     added_at = models.DateTimeField(auto_now_add=True, db_index=True)
     uploaded_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    # 키즈노트: 이 사진이 붙어 있던 알림장·앨범, NAS '키즈노트' 앨범에 넣으려고 올린 파일과 그 NAS 사진 번호
+    note = models.ForeignKey("Note", null=True, blank=True, on_delete=models.SET_NULL, related_name="photos")
+    nas_file = models.CharField(max_length=300, blank=True)
+    nas_item_id = models.BigIntegerField(null=True, blank=True)
+    nas_in_album = models.BooleanField(default=False)
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["source", "external_id"], condition=models.Q(external_id__isnull=False),

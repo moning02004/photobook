@@ -12,7 +12,14 @@ def photo_json(p: Photo, reason: str | None = None) -> dict:
     }
     if reason is not None:
         data["reason"] = reason
+    if p.note_id:
+        data["note_id"] = p.note_id
     return data
+
+
+def note_json(n) -> dict:
+    return {"id": n.id, "kind": n.kind, "date": n.date.isoformat(), "title": n.title, "content": n.content,
+            "author": n.author}
 
 
 def source_json(s: Source, photo_count: int | None = None) -> dict:

@@ -19,10 +19,10 @@ export type EditParams = {
 export type Photo = {
     id: number; filename: string; taken_at: string; width: number; height: number; url: string; thumb_url: string
     edited: boolean; source_id: number; ai_score: number | null; ai_caption: string; people: string[]
-    reason?: string; is_cover?: boolean; edit?: EditParams | null; deletable?: boolean
+    reason?: string; is_cover?: boolean; edit?: EditParams | null; deletable?: boolean; note_id?: number
 }
 
-export type SourceKind = "share" | "album" | "library" | "upload"
+export type SourceKind = "share" | "album" | "library" | "upload" | "kidsnote"
 export type Source = {
     id: number; kind: SourceKind; kind_label: string; name: string; album_id: number | null; host?: string
     synced_at: string | null; sync_status: "idle" | "running" | "failed"; sync_error: string; weekly_best: boolean
@@ -50,7 +50,9 @@ export type Export = {
     created_at: string; download_url: string | null
 }
 
-export type BookDetail = Book & {items: Photo[]; exports: Export[]; source_ids: number[]}
+// 키즈노트 알림장·앨범 한 편 (그날 선생님이 쓴 글)
+export type Note = {id: number; kind: "report" | "album"; date: string; title: string; content: string; author: string}
+export type BookDetail = Book & {items: Photo[]; notes?: Note[]; exports: Export[]; source_ids: number[]}
 
 export type Home = {
     group: {id: number; name: string}; ai_enabled: boolean; ai_model: string; nas_connected: boolean
@@ -58,5 +60,9 @@ export type Home = {
 }
 
 export type Nas = {base_url: string; account: string; verify_ssl: boolean; upload_folder: string; last_ok_at: string | null; last_error: string}
+
+export type KidsnoteNasSave = "off" | "albums" | "all"
+export type Kidsnote = {username: string; nas_save: KidsnoteNasSave; nas_album_name: string; last_ok_at: string | null; last_error: string}
+export type KidsnoteChild = {id: number; name: string; center: string; class_name: string; enrollment: number | null; added: boolean}
 
 export type PhotoPage = {items: Photo[]; next: string | null}

@@ -6,6 +6,7 @@ from django.urls import include, path
 from apps.accounts import views as accounts
 from apps.files.views import serve_file
 from apps.groups import views as groups
+from apps.kidsnote import views as kidsnote
 from apps.photos import views as photos
 from apps.sso import oidc
 
@@ -41,6 +42,8 @@ api = [
     path("groups/<int:group_id>/home/seen", photos.SeenView.as_view()),
     path("groups/<int:group_id>/nas", photos.NasView.as_view()),
     path("groups/<int:group_id>/nas/albums", photos.NasAlbumsView.as_view()),
+    path("groups/<int:group_id>/kidsnote", kidsnote.KidsnoteView.as_view()),
+    path("groups/<int:group_id>/kidsnote/children", kidsnote.KidsnoteChildrenView.as_view()),
     path("groups/<int:group_id>/sources", photos.SourceListView.as_view()),
     path("sources/<int:source_id>", photos.SourceDetailView.as_view()),
     path("sources/<int:source_id>/sync", photos.SourceSyncView.as_view()),

@@ -256,7 +256,7 @@ def candidates(group_id: int, criteria: dict, source_ids: list[int] | None = Non
         qs = qs.filter(taken_at__lt=datetime.combine(date.fromisoformat(criteria["end"]) + timedelta(days=1), time.min, KST))
     # 고르기에 쓰는 칸만 (큰 JSON·키는 빼고)
     photos = list(qs.order_by("taken_at").only("id", "taken_at", "sharpness", "dhash", "ai_score", "ai_caption",
-                                               "ai_model", "key", "thumb_key", "people", "tags", "filename"))
+                                               "ai_model", "key", "thumb_key", "people", "tags", "filename", "note_id"))
     limit = limit or settings.AI_MAX_CANDIDATES
     sharp = bool(criteria.get("sharp"))
     per = criteria.get("per")
@@ -406,6 +406,17 @@ def _spread_pick(pool: list[Photo], count: int) -> list[Photo]:
 UNIT_WORD = {"month": "달", "week": "주", "day": "날"}
 
 
+def _note_lines(photos: list[Photo]) -> dict[int, str]:
+    """키즈노트 사진이면 그 글 앞부분 (AI 가 '칭찬받은 날' 같은 부탁도 글을 보고 고르게)"""
+    from apps.photos.models import Note
+    ids = {p.note_id for p in photos if getattr(p, "note_id", None)}
+    out = {}
+    for n in Note.objects.filter(id__in=ids).only("id", "title", "content"):
+        text = " ".join(f"{n.title} {n.content}".split())
+        out[n.id] = text[:120]
+    return out
+
+
 def pick(pool: list[Photo], criteria: dict) -> tuple[list[tuple[Photo, str]], str]:
     count = min(criteria.get("count") or DEFAULT_COUNT, len(pool))
     per = criteria.get("per")
@@ -419,8 +430,10 @@ def pick(pool: list[Photo], criteria: dict) -> tuple[list[tuple[Photo, str]], st
     chosen: list[tuple[Photo, str]] = []
     summary = ""
     if ai.enabled() and shortlist and any(p.ai_caption for p in shortlist):
+        notes = _note_lines(shortlist)
         lines = [f"{p.id} | {p.taken_at.astimezone(KST):%Y-%m-%d %H:%M} | {p.ai_score if p.ai_score is not None else '-'} | "
-                 f"{p.ai_caption or p.filename}{' | 인물: ' + ', '.join(p.people) if p.people else ''}" for p in shortlist]
+                 f"{p.ai_caption or p.filename}{' | 인물: ' + ', '.join(p.people) if p.people else ''}"
+                 f"{' | 그날 알림장: ' + notes[p.note_id] if p.note_id in notes else ''}" for p in shortlist]
         try:
             data = ai.chat_json(PICK_SYSTEM.format(count=count, rule=rule, theme=criteria.get("theme") or "그 기간의 베스트"),
                                 "번호 | 찍은 때 | 점수 | 설명\n" + "\n".join(lines), max_tokens=2000 + 150 * count)

@@ -345,6 +345,29 @@ class Client:
             self.add_to_album(album_id, item_ids[1:])
         return album_id
 
+    def find_album(self, name: str) -> int | None:
+        """내 앨범 중 이름이 같은 것 (여러 개면 사진이 가장 많은 것)"""
+        same = [a for a in self.albums(limit=1000) if a["name"].strip() == name.strip()]
+        return max(same, key=lambda a: a["item_count"])["id"] if same else None
+
+    def folder_id(self, path: str) -> int | None:
+        """Synology Photos 개인 공간 폴더 번호: '/키즈노트/민준' (아직 색인 전이면 None)"""
+        data = self.call("SYNO.Foto.Browse.Folder", "get")
+        cur = int((data.get("folder") or {}).get("id") or 0)
+        for part in [x for x in path.strip("/").split("/") if x]:
+            found = None
+            offset = 0
+            while found is None:
+                rows = self.call("SYNO.Foto.Browse.Folder", "list", id=cur, offset=offset, limit=500).get("list", [])
+                found = next((f["id"] for f in rows if str(f.get("name", "")).rstrip("/").rsplit("/", 1)[-1] == part), None)
+                if len(rows) < 500:
+                    break
+                offset += 500
+            if found is None:
+                return None
+            cur = int(found)
+        return cur
+
     def add_to_album(self, album_id: int, item_ids: list[int]) -> None:
         for i in range(0, len(item_ids), 100):
             self.call("SYNO.Foto.Browse.NormalAlbum", "add_item", http="POST", id=album_id, item=item_ids[i:i + 100])
