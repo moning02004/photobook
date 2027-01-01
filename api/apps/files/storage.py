@@ -41,7 +41,7 @@ def _client(public: bool = False):
         aws_secret_access_key=settings.S3_SECRET_ACCESS_KEY or None,
         # RustFS·MinIO 는 경로 방식 주소를 쓴다
         config=Config(signature_version="s3v4", s3={"addressing_style": "path"}, connect_timeout=5,
-                      read_timeout=60, retries={"mode": "standard", "max_attempts": 3}),
+                      read_timeout=60, retries={"mode": "standard", "max_attempts": 8}),
     )
 
 

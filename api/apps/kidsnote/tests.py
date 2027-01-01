@@ -441,6 +441,25 @@ class FlowTest(Base):
         c2 = Collection.objects.create(source=src, status=Collection.RUNNING, created_by=self.user, heartbeat_at=timezone.now())
         self.assertEqual(self.api.post(f"/api/kidsnote/collections/{c2.id}/stop").json()["status"], "running")
 
+    def test_storage_hiccup_on_nas_step_does_not_fail_collection(self):
+        from botocore.exceptions import ClientError
+        NasConnection.objects.create(group=self.group, base_url="https://nas", account="a", password="p")
+        nas = FakeNas()
+        down = ClientError({"Error": {"Code": "ServiceUnavailable", "Message": "retry"}}, "GetObject")
+        with mock.patch.object(NasConnection, "client", return_value=nas), \
+                mock.patch("apps.kidsnote.nas.storage.get_bytes", side_effect=down):
+            self.connect()
+            src = self.add_child()
+        self.collection.refresh_from_db()
+        self.assertEqual(self.collection.status, "done")  # 수집은 끝까지
+        self.assertIn("사진 저장소", self.collection.error)
+        self.assertEqual(Photo.objects.filter(source=src).exclude(key="").count(), 4)
+        self.assertFalse(nas.files)
+        # 저장소가 돌아오면 다음에 이어서 올린다
+        with mock.patch.object(NasConnection, "client", return_value=nas):
+            sync.sync(src.id)
+        self.assertEqual(len(nas.files), 1)
+
     def test_admin_nas_settings_and_redo_upload(self):
         class Now:  # 스레드 대신 바로
             def __init__(self, target, args, **kw):

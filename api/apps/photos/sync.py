@@ -137,8 +137,14 @@ def _sync_kidsnote(source: Source) -> int:
 
     def to_nas():  # 알림장 하나를 받을 때마다 바로 NAS 에 (앨범에 넣기는 10초 뒤)
         account = KidsnoteAccount.objects.filter(group_id=source.group_id).first()
-        if account:
+        if not account:
+            return
+        try:
             nas_warning[0] = kidsnote_nas.save(account, source) or nas_warning[0]
+        except Exception:  # NAS 는 곁일: 실패해도 가져오기는 계속
+            log.exception("키즈노트 → NAS 실패")
+            nas_warning[0] = "NAS 에 다 올리지 못했어요. 다음에 이어서 올려요."
+
     def beat(result, day):  # 맡고 있다는 표시 (오래 걸려도 다른 일꾼이 같은 아이를 또 가져오지 않게)
         Source.objects.filter(id=source.id).update(sync_started_at=timezone.now())
     try:

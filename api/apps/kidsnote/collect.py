@@ -27,6 +27,11 @@ def settle_stops() -> int:
     return len(rows)
 
 
+def _storage_error(e: Exception) -> bool:
+    from botocore.exceptions import BotoCoreError, ClientError
+    return isinstance(e, (BotoCoreError, ClientError, OSError))
+
+
 def requeue_stale() -> None:
     """돌던 서버가 내려가 표시가 끊긴 수집은 다시 줄 세운다 (받은 사진은 건너뛰어 이어서 된다)"""
     Collection.objects.filter(status=Collection.RUNNING, heartbeat_at__lt=timezone.now() - STALE).update(status=Collection.PENDING)
@@ -63,25 +68,34 @@ def run(collection_id: int) -> bool:
         Collection.objects.filter(id=c.id).update(notes=result.notes, photos=result.added, current_date=day, heartbeat_at=t)
         Source.objects.filter(id=source.id).update(sync_started_at=t)
 
-    def to_nas():
+    nas_warning = [""]
+
+    def to_nas():  # NAS 는 곁일: 실패해도 수집은 계속 (못 올린 것은 다음에 이어서)
         account = KidsnoteAccount.objects.filter(group_id=source.group_id).first()
-        if account:
-            kidsnote_nas.save(account, source)
+        if not account:
+            return
+        try:
+            nas_warning[0] = kidsnote_nas.save(account, source) or nas_warning[0]
+        except Exception:
+            log.exception("키즈노트 수집 %s: NAS 올리기 실패", c.id)
+            nas_warning[0] = "NAS 에 다 올리지 못했어요. 다음에 이어서 올려요."
 
     status, error = Collection.DONE, ""
     try:
         result = kidsnote_sync.run(source, start=c.start, end=c.end, full=True, after_entry=to_nas,
                                    should_stop=should_stop, progress=progress)
         to_nas()
-        status, error = (Collection.STOPPED if result.stopped else Collection.DONE), result.warning
+        status, error = (Collection.STOPPED if result.stopped else Collection.DONE), result.warning or nas_warning[0]
         Collection.objects.filter(id=c.id).update(notes=result.notes, photos=result.added)
         KidsnoteAccount.objects.filter(group_id=source.group_id).update(last_ok_at=timezone.now(), last_error="")
     except KidsnoteError as e:
         status, error = Collection.FAILED, str(e)
         KidsnoteAccount.objects.filter(group_id=source.group_id).update(last_error=str(e)[:300])
-    except Exception:
+    except Exception as e:
         log.exception("키즈노트 수집 %s 실패", c.id)
         status, error = Collection.FAILED, "수집하지 못했어요. 다시 해 주세요."
+        if _storage_error(e):
+            error = "사진 저장소가 잠시 응답하지 않아 멈췄어요. 조금 뒤 다시 수집하면 받은 것은 건너뛰고 이어서 해요."
     finally:
         Collection.objects.filter(id=c.id).update(status=status, error=error[:300], finished_at=timezone.now())
         Source.objects.filter(id=source.id).update(sync_status="idle")

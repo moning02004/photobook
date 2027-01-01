@@ -47,7 +47,11 @@ def save(account: KidsnoteAccount, source: Source) -> str:
         for p in todo.select_related("note").order_by("taken_at")[:UPLOAD_BATCH]:
             ext = Path(p.original_key).suffix or ".jpg"
             name = f"{p.note.date:%Y-%m-%d}_{p.note.kind}_{p.id}{ext}"
-            data = storage.get_bytes(p.original_key)
+            try:
+                data = storage.get_bytes(p.original_key)
+            except Exception as e:  # 사진 저장소가 잠깐 안 될 때: 이번엔 여기까지, 다음 확인·수집 때 이어서
+                log.warning("키즈노트 → NAS: 사진 저장소에서 %s 을 읽지 못함 (%s)", p.id, e.__class__.__name__)
+                return "사진 저장소가 잠시 응답하지 않아 NAS 에 다 올리지 못했어요. 다음에 이어서 올려요."
             client.upload(folder, name, with_date(data, p.taken_at), mtime=p.taken_at)
             Photo.objects.filter(id=p.id).update(nas_file=f"{folder}/{name}")
     except SynologyError as e:
