@@ -127,6 +127,7 @@ def collection_json(c: Collection) -> dict:
             "end": c.end.isoformat() if c.end else None, "status": c.status, "stop_requested": c.stop_requested,
             "notes": c.notes, "photos": c.photos, "current_date": c.current_date.isoformat() if c.current_date else None,
             "error": c.error, "created_at": c.created_at.isoformat(),
+            "created_by": (c.created_by.first_name or c.created_by.username) if c.created_by else None,
             "finished_at": c.finished_at.isoformat() if c.finished_at else None}
 
 
@@ -139,7 +140,7 @@ def _day(v) -> date | None:
 class CollectionListView(APIView):
     def get(self, request, group_id):
         membership(request.user, group_id)
-        rows = Collection.objects.filter(source__group_id=group_id).select_related("source").order_by("-created_at")[:20]
+        rows = Collection.objects.filter(source__group_id=group_id).select_related("source", "created_by").order_by("-created_at")[:20]
         return Response([collection_json(c) for c in rows])
 
     def post(self, request, group_id):

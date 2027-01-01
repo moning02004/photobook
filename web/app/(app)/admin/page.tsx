@@ -6,6 +6,7 @@ import {useInfiniteQuery, useQuery} from "@tanstack/react-query";
 import Link from "next/link";
 import {useEffect, useRef, useState} from "react";
 import {LuSearch, LuX} from "react-icons/lu";
+import {Collections} from "@/components/settings_kidsnote";
 import {Card, Chip, Empty, Loading, PageHeader, Spinner} from "@/components/ui";
 import {Viewer} from "@/components/viewer";
 import {api} from "@/lib/api";
@@ -65,7 +66,10 @@ export default function AdminPage() {
         <div>
             <PageHeader title="관리자" back="/settings"/>
             <div className="px-5 pb-6">
-                <p className="pt-2 text-[13px] font-semibold text-ink3">키즈노트 알림장·앨범</p>
+                <Card className="mt-2 p-4">
+                    <Collections group={group} bare/>
+                </Card>
+                <p className="pt-5 text-[13px] font-semibold text-ink3">키즈노트 알림장·앨범</p>
                 {stats ? (
                     <Card className="mt-2 px-5 py-4 grid grid-cols-3 gap-2 text-center">
                         <Stat label="알림장" value={stats.reports}/>

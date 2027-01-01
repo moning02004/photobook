@@ -3,7 +3,7 @@
 // 설정 › 키즈노트: 관리자가 계정을 넣으면 서버가 로그인해 알림장·앨범(글과 사진)을 가져온다.
 // 아이마다 사진 모음 하나. 가져온 사진은 NAS 의 '키즈노트' 앨범에도 넣을 수 있다 (있으면 거기, 없으면 만들어서).
 import {useQuery, useQueryClient} from "@tanstack/react-query";
-import {type FormEvent, useState} from "react";
+import {type FormEvent, useEffect, useState} from "react";
 import toast from "react-hot-toast";
 import {LuBaby, LuDownload, LuNotebookPen, LuPlus, LuSquare} from "react-icons/lu";
 import {ask} from "@/components/dialog";
@@ -162,7 +162,7 @@ const RANGES: {key: RangeKey; label: string; range: () => {start: string; end: s
 const STATUS: Record<Collection["status"], string> = {pending: "곧 시작해요", running: "수집 중", done: "끝났어요", stopped: "중단했어요", failed: "실패"};
 const dot = (d: string | null) => (d ? d.replaceAll("-", ".") : "");
 
-function Collections({group}: {group: Group}) {
+export function Collections({group, bare = false}: {group: Group; bare?: boolean}) {
     const qc = useQueryClient();
     const {data: rows} = useQuery({
         queryKey: ["kidsnote-collections", group.id],
@@ -170,6 +170,13 @@ function Collections({group}: {group: Group}) {
         refetchInterval: (q) => ((q.state.data ?? []).some((c) => c.status === "pending" || c.status === "running") ? 5000 : false),
     });
     const [open, setOpen] = useState(false);
+    // 수집하는 동안 새로 들어온 글·사진이 관리자 페이지·사진 화면에 보이게
+    const running = (rows ?? []).some((c) => c.status === "running");
+    useEffect(() => {
+        if (!running) return;
+        const t = setInterval(() => { void qc.invalidateQueries({queryKey: ["admin-notes"]}); }, 30000);
+        return () => clearInterval(t);
+    }, [running, qc]);
     const stop = async (c: Collection) => {
         if (!(await ask({title: "수집을 멈출까요?", body: "지금 알림장까지만 받고 멈춰요. 받은 사진은 남아요.", confirm: "멈추기", danger: true}))) return;
         try {
@@ -178,20 +185,21 @@ function Collections({group}: {group: Group}) {
         } catch (e) { toastError(e); }
     };
     return (
-        <div className="mt-4 pt-3 border-t border-line">
+        <div className={bare ? "" : "mt-4 pt-3 border-t border-line"}>
             <div className="flex items-center justify-between">
                 <p className="text-[13.5px] font-bold text-ink">수집</p>
                 <Button variant="secondary" onClick={() => setOpen(true)} className="!h-9 !px-3 !text-[13px]"><LuDownload size={15}/>기간 정해 수집</Button>
             </div>
             {(rows ?? []).length === 0 ? <p className="mt-2 text-[12.5px] text-ink3">자동으로는 최근 2주 것만 가져와요. 예전 알림장은 기간을 정해 수집해요.</p> : null}
             <div className="mt-1 divide-y divide-line">
-                {(rows ?? []).slice(0, 6).map((c) => {
+                {(rows ?? []).slice(0, bare ? 20 : 6).map((c) => {
                     const active = c.status === "pending" || c.status === "running";
                     return (
                         <div key={c.id} className="py-2.5 flex items-center gap-3">
                             <span className="flex-1 min-w-0">
                                 <span className="block text-[13.5px] font-semibold text-ink truncate">
                                     {c.child} · {c.start || c.end ? `${dot(c.start) || "처음"} ~ ${dot(c.end) || "지금"}` : "전체"}
+                                    {c.created_by ? <span className="font-normal text-ink3"> · {c.created_by}</span> : null}
                                 </span>
                                 <span className={`block text-[12px] truncate ${c.status === "failed" ? "text-bad" : "text-ink3"}`}>
                                     {c.status === "running" && c.stop_requested ? "멈추는 중…" : STATUS[c.status]}

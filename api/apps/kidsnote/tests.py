@@ -244,7 +244,8 @@ class FlowTest(Base):
         c = self.collection
         self.assertEqual((c.status, c.notes, c.photos), (Collection.DONE, 2, 3))
         listed = self.api.get(f"/api/groups/{self.group.id}/kidsnote/collections").json()
-        self.assertEqual((listed[0]["child"], listed[0]["start"], listed[0]["status"]), ("민준", "2026-10-02", "done"))
+        self.assertEqual((listed[0]["child"], listed[0]["start"], listed[0]["status"], listed[0]["created_by"]),
+                         ("민준", "2026-10-02", "done", "mom"))
 
     def test_stop_while_collecting(self):
         self.connect()
