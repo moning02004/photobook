@@ -1,6 +1,7 @@
 """키즈노트 연결 (관리자만 넣고 고친다). 아이디·비밀번호는 돌려주지 않는다."""
 from datetime import date
 
+from django.db.models import Q
 from django.http import Http404
 from django.utils import timezone
 from rest_framework.response import Response
@@ -175,3 +176,57 @@ class CollectionStopView(APIView):
             Collection.objects.filter(id=c.id).update(stop_requested=True)  # 지금 알림장까지 하고 멈춘다
         c.refresh_from_db()
         return Response(collection_json(c))
+
+
+# ---- 관리자 페이지: 알림장·앨범 글과 그 사진 -----------------------------------------
+
+class NoteListView(APIView):
+    """GET ?source=&kind=report|album&q=&before=<날짜>_<번호>&limit=  (최신순, 관리자만)
+    본문이 암호화돼 있어 검색(q)은 읽어서 거른다 (가족 규모라 충분)"""
+    PAGE = 20
+
+    def get(self, request, group_id):
+        owner(request.user, group_id)
+        from apps.photos.models import Note, Photo
+        from apps.photos.serializers import note_json, photo_json
+        qs = Note.objects.filter(source__group_id=group_id).select_related("source")
+        if (sid := request.query_params.get("source")) and sid.isdigit():
+            qs = qs.filter(source_id=int(sid))
+        if (kind := request.query_params.get("kind")) in (Note.REPORT, Note.ALBUM):
+            qs = qs.filter(kind=kind)
+        if (before := request.query_params.get("before")) and "_" in before:
+            day, _, nid = before.partition("_")
+            try:
+                d = date.fromisoformat(day)
+                qs = qs.filter(Q(date__lt=d) | Q(date=d, id__lt=int(nid)))
+            except ValueError:
+                return Response({"before": ["다음 쪽 값이 잘못됐어요."]}, status=400)
+        try:
+            limit = max(1, min(50, int(request.query_params.get("limit") or self.PAGE)))
+        except ValueError:
+            limit = self.PAGE
+        q = " ".join(str(request.query_params.get("q") or "").split()).lower()
+        rows, more = [], False
+        for n in qs.order_by("-date", "-id").iterator(chunk_size=200):
+            if q and q not in f"{n.title} {n.content} {n.author}".lower():
+                continue
+            if len(rows) == limit:
+                more = True
+                break
+            rows.append(n)
+        photos: dict[int, list] = {}
+        for p in Photo.objects.filter(note_id__in=[n.id for n in rows]).exclude(key="").order_by("taken_at", "id"):
+            photos.setdefault(p.note_id, []).append(photo_json(p))
+        items = [note_json(n) | {"source_id": n.source_id, "child": n.source.name, "photos": photos.get(n.id, [])}
+                 for n in rows]
+        data = {"items": items, "next": f"{rows[-1].date.isoformat()}_{rows[-1].id}" if more and rows else None}
+        if not before:  # 첫 쪽에만: 모은 양
+            from django.db.models import Count, Max, Min
+            base = Note.objects.filter(source__group_id=group_id)
+            agg = base.aggregate(notes=Count("id"), first=Min("date"), last=Max("date"))
+            data["stats"] = {"notes": agg["notes"], "reports": base.filter(kind=Note.REPORT).count(),
+                             "albums": base.filter(kind=Note.ALBUM).count(),
+                             "photos": Photo.objects.filter(group_id=group_id, source__kind=Source.KIDSNOTE).exclude(key="").count(),
+                             "first": agg["first"].isoformat() if agg["first"] else None,
+                             "last": agg["last"].isoformat() if agg["last"] else None}
+        return Response(data)

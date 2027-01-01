@@ -295,6 +295,48 @@ class FlowTest(Base):
         self.assertEqual(c.status, Collection.DONE)
         self.assertEqual(Photo.objects.filter(source_id=sid).count(), 4)
 
+    def test_admin_page_lists_notes_with_photos(self):
+        self.connect()
+        src = self.add_child()
+        url = f"/api/groups/{self.group.id}/notes"
+        d = self.api.get(url).json()
+        self.assertEqual([n["id"] for n in d["items"]],
+                         list(Note.objects.filter(source=src).order_by("-date", "-id").values_list("id", flat=True)))
+        self.assertEqual((d["stats"]["notes"], d["stats"]["reports"], d["stats"]["albums"], d["stats"]["photos"]), (4, 3, 1, 4))
+        first = d["items"][0]  # 10월 5일 앨범
+        self.assertEqual((first["kind"], first["title"], first["child"], len(first["photos"])), ("album", "가을 소풍", "민준", 1))
+        self.assertTrue(first["photos"][0]["thumb_url"])
+        # 알림장만 · 검색 · 다음 쪽
+        self.assertEqual({n["kind"] for n in self.api.get(url + "?kind=report").json()["items"]}, {"report"})
+        self.assertEqual([n["content"] for n in self.api.get(url + "?q=낮잠").json()["items"]], ["낮잠을 푹 잤어요."])
+        page1 = self.api.get(url + "?limit=2").json()
+        page2 = self.api.get(url + f"?limit=2&before={page1['next']}").json()
+        self.assertEqual(len(page1["items"]) + len(page2["items"]), 4)
+        self.assertIsNone(page2["next"])
+        self.assertNotIn("stats", page2)
+
+    def test_admin_page_is_owner_only_and_not_n_plus_one(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        from apps.groups.models import Membership
+        self.connect()
+        self.add_child()
+        url = f"/api/groups/{self.group.id}/notes?limit=50"
+        with CaptureQueriesContext(connection) as ctx:
+            self.api.get(url)
+        few = len(ctx)
+        for i in range(10):  # 글이 늘어도 쿼리 수는 같다
+            n = Note.objects.create(source=Source.objects.get(kind=Source.KIDSNOTE), kind="report", external_id=900 + i,
+                                    date=date(2026, 9, 1 + i), content="x")
+            Photo.objects.filter(id=Photo.objects.first().id).update(note=n)
+        with CaptureQueriesContext(connection) as ctx:
+            self.api.get(url)
+        self.assertEqual(len(ctx), few)
+        Membership.objects.create(group=self.group, user=self.other)
+        self.api.force_authenticate(self.other)
+        self.assertEqual(self.api.get(url).status_code, 403)
+
     def test_not_admin_cannot_connect(self):
         from apps.groups.models import Membership
         Membership.objects.create(group=self.group, user=self.other)

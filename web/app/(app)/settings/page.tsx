@@ -1,10 +1,11 @@
 "use client";
 
 import {useQuery, useQueryClient} from "@tanstack/react-query";
+import Link from "next/link";
 import {useRouter} from "next/navigation";
 import {type FormEvent, useState} from "react";
 import toast from "react-hot-toast";
-import {LuCheck, LuCopy, LuCrown, LuDownload, LuLogOut, LuPlus, LuRefreshCw, LuUserMinus} from "react-icons/lu";
+import {LuCheck, LuChevronRight, LuCopy, LuCrown, LuDownload, LuLogOut, LuPlus, LuRefreshCw, LuShieldCheck, LuUserMinus} from "react-icons/lu";
 import {ask, askText} from "@/components/dialog";
 import {useAppDownloadUrl} from "@/components/app_download";
 import {GroupForms} from "@/components/group_forms";
@@ -166,6 +167,16 @@ export default function SettingsPage() {
                 ) : null}
             </Card>
 
+            {isOwner ? (
+                <Link href="/admin" prefetch={false} className="mt-6 flex items-center gap-3 rounded-3xl bg-card border border-line px-5 py-4 active:opacity-80">
+                    <span className="w-10 h-10 rounded-2xl bg-accent/12 text-accent flex items-center justify-center"><LuShieldCheck size={19}/></span>
+                    <span className="flex-1 min-w-0">
+                        <span className="block text-[15px] font-bold text-ink">관리자 페이지</span>
+                        <span className="block text-[12.5px] text-ink3">키즈노트 알림장·앨범 글과 사진 보기</span>
+                    </span>
+                    <LuChevronRight size={18} className="text-ink4"/>
+                </Link>
+            ) : null}
             <SourcesSection group={group}/>
             <NasSection group={group}/>
             <KidsnoteSection group={group}/>
