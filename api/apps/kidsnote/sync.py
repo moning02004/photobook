@@ -61,14 +61,18 @@ def run(source: Source, *, start: date | None = None, end: date | None = None, f
     if account is None:
         raise KidsnoteError("키즈노트 연결이 없어요. 설정에서 다시 연결해 주세요.")
     client = account.client()
-    child = Child(id=int(source.child_id or 0), name=source.name, enrollment=source.enrollment_id)
+    enrollments = _enrollments(client, source)
     known = {(k, e): (nid, m) for nid, k, e, m in
              Note.objects.filter(source=source).values_list("id", "kind", "external_id", "modified")}
     have = set(Photo.objects.filter(source=source, external_id__isnull=False).values_list("external_id", flat=True))
     result, failures = Result(), []
     last_batch = 0.0  # 마지막으로 사진을 받은 때 (monotonic)
     stop = should_stop or (lambda: False)
-    for entries in (client.reports(child), client.albums(child)):
+    # 반이 바뀌면 키즈노트 등록(enrollment)이 새로 생긴다: 지금 반과 예전 반 모두에서 읽는다 (같은 글은 한 번만)
+    passes = [(client.reports if kind == "report" else client.albums)(
+        Child(id=int(source.child_id or 0), name=source.name, enrollment=enr))
+        for enr in enrollments for kind in ("report", "album")]
+    for entries in passes:
         same_streak = older_streak = 0
         for e in entries:
             if stop():
@@ -93,6 +97,7 @@ def run(source: Source, *, start: date | None = None, end: date | None = None, f
                 continue
             same_streak = 0
             note = _save_note(source, e, old[0] if old else None)
+            known[(e.kind, e.id)] = (note.id, e.modified)
             result.notes += 1
             if missing:
                 if last_batch and _rest(settings.KIDSNOTE_ENTRY_PAUSE_SECONDS - (clock.monotonic() - last_batch), stop):
@@ -118,6 +123,19 @@ def run(source: Source, *, start: date | None = None, end: date | None = None, f
         reason, _ = Counter(failures).most_common(1)[0]
         result.warning = f"키즈노트 사진 {len(failures)}장을 받지 못했어요 ({reason}). 다음 확인 때 다시 받아요."[:300]
     return result
+
+
+def _enrollments(client, source: Source) -> list[int | None]:
+    """이 아이의 키즈노트 등록들 (지금 반 먼저). 반이 바뀌었으면 사진 모음의 것도 새로 적어 둔다.
+    아이를 못 찾으면(졸업 등) 적어 둔 것으로"""
+    me = next((c for c in client.children() if c.id == int(source.child_id or 0)), None)
+    if me is None:
+        return [source.enrollment_id]
+    if me.enrollment and me.enrollment != source.enrollment_id:
+        log.info("키즈노트 %s 반이 바뀜: %s → %s", source.name, source.enrollment_id, me.enrollment)
+        Source.objects.filter(id=source.id).update(enrollment_id=me.enrollment)
+    ids = list(dict.fromkeys([me.enrollment, *me.enrollments, source.enrollment_id]))
+    return [i for i in ids if i] or [None]
 
 
 def _rest(seconds: float, stop) -> bool:

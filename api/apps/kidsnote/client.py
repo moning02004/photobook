@@ -41,6 +41,7 @@ class Child:
     center: str = ""
     class_name: str = ""
     enrollment: int | None = None
+    enrollments: tuple[int, ...] = ()  # 지금 반과 예전 반(들) — 반이 바뀌면 새로 생긴다
 
 
 @dataclass
@@ -248,9 +249,15 @@ class Client:
             if not isinstance(c, dict) or not c.get("id"):
                 continue
             enr = c.get("enrollment") or c.get("enrollments") or {}
-            if isinstance(enr, list):
-                enr = enr[0] if enr else {}
-            enr = enr if isinstance(enr, dict) else {}
+            all_enr = [x for x in (enr if isinstance(enr, list) else [enr]) if isinstance(x, dict)]
+            ids = []
+            for x in all_enr:
+                try:
+                    if x.get("id") and int(x["id"]) not in ids:
+                        ids.append(int(x["id"]))
+                except (TypeError, ValueError):
+                    pass
+            enr = all_enr[0] if all_enr else {}
             center = enr.get("center_name") or (enr["center"].get("name") if isinstance(enr.get("center"), dict) else "")
             cls = enr.get("class_name") or (enr["belong_to_class"].get("name")
                                             if isinstance(enr.get("belong_to_class"), dict) else "")
@@ -259,7 +266,7 @@ class Client:
             except (TypeError, ValueError):
                 enr_id = None
             out.append(Child(id=int(c["id"]), name=str(c.get("name") or "아이")[:40], center=str(center or "")[:60],
-                             class_name=str(cls or "")[:60], enrollment=enr_id))
+                             class_name=str(cls or "")[:60], enrollment=enr_id, enrollments=tuple(ids)))
         return out
 
     def _pages(self, path: str, kind: str, enrollment: int | None, max_pages: int):

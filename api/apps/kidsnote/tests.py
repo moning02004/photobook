@@ -31,14 +31,21 @@ class FakeKidsnote:
                   [Media(601, "https://img.kidsnote.com/d.jpg", "d.jpg"), Media(501, "https://img.kidsnote.com/a.jpg", "a.jpg")]),
         ]
 
+    enrollment = 70
+    old_enrollments: tuple = ()
+    old_reports: list = []
+    asked: list
+
     def children(self):
-        return [Child(id=7, name="민준", center="햇살어린이집", class_name="해님반", enrollment=70)]
+        return [Child(id=7, name="민준", center="햇살어린이집", class_name="해님반", enrollment=self.enrollment,
+                      enrollments=(self.enrollment, *self.old_enrollments))]
 
     def reports(self, child):
-        return iter(self.reports_data)
+        self.asked = getattr(self, "asked", []) + [child.enrollment]
+        return iter(self.reports_data if child.enrollment == self.enrollment else self.old_reports)
 
     def albums(self, child):
-        return iter(self.albums_data)
+        return iter(self.albums_data if child.enrollment == self.enrollment else [])
 
     def download(self, url):
         self.downloads.append(url)
@@ -339,6 +346,28 @@ class FlowTest(Base):
         Membership.objects.create(group=self.group, user=self.other)
         self.api.force_authenticate(self.other)
         self.assertEqual(self.api.get(url).status_code, 403)
+
+    def test_class_changed_reads_new_and_old_class(self):
+        self.connect()
+        src = self.add_child()
+        self.assertEqual(src.enrollment_id, 70)
+        # 3월에 새 반으로: 새 등록(80)에 새 글, 예전 반(70)에는 예전 글과 그 반에서만 보이던 글
+        old = self.kn.reports_data
+        self.kn.enrollment, self.kn.old_enrollments = 80, (70,)
+        self.kn.old_reports = [*old, Entry("report", 14, date(2026, 9, 30), "", "예전 반 글", "해님반 선생님", "a",
+                                           [Media(504, "https://img.kidsnote.com/e.jpg", "e.jpg")])]
+        self.kn.reports_data = [Entry("report", 31, date(2026, 12, 28), "", "새 반 첫날", "별님반 선생님", "a",
+                                      [Media(701, "https://img.kidsnote.com/f.jpg", "f.jpg")])]
+        self.kn.asked = []
+        self.api.post(f"/api/groups/{self.group.id}/kidsnote/collections", {"source_id": src.id}, format="json")
+        worker.run_once()
+        src.refresh_from_db()
+        self.assertEqual(src.enrollment_id, 80)  # 지금 반을 적어 둔다
+        self.assertEqual(self.kn.asked, [80, 70])  # 두 반 모두 본다
+        self.assertEqual(set(Note.objects.filter(source=src).values_list("external_id", flat=True)), {11, 12, 13, 14, 21, 31})
+        self.assertEqual(Note.objects.filter(source=src).count(), 6)  # 같은 글은 한 번만
+        self.assertTrue(self.kn.downloads[-2].endswith(("f.jpg", "e.jpg")) and self.kn.downloads[-1].endswith(("f.jpg", "e.jpg")))
+        self.assertEqual(len(self.kn.downloads), 6)  # 새로 받은 건 두 장뿐
 
     def test_nas_gets_taken_date_not_upload_date(self):
         import io
