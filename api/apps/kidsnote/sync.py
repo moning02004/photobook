@@ -12,13 +12,13 @@ import logging
 import time as clock
 import uuid
 from collections import Counter
-from datetime import datetime, time
+from dataclasses import dataclass
+from datetime import date, datetime, time
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from django.conf import settings
 from django.db import transaction
-from django.utils import timezone
 
 from apps.files import images, storage
 from apps.kidsnote.client import Child, Entry, KidsnoteError
@@ -28,6 +28,8 @@ from apps.photos.models import Note, Photo, Source
 log = logging.getLogger(__name__)
 KST = ZoneInfo("Asia/Seoul")
 STOP_AFTER = 30
+OLDER_STOP = 10   # 기간보다 예전 글이 이만큼 이어지면 그만 본다
+AUTO_DAYS = 14  # 자동 확인이 보는 기간 (그 전은 관리자가 수집으로)
 
 
 def media_key(url: str, media_id: int) -> int:
@@ -38,9 +40,23 @@ def media_key(url: str, media_id: int) -> int:
     return int(hashlib.sha1(path.encode()).hexdigest()[:15], 16)
 
 
-def run(source: Source, after_entry=None) -> tuple[int, str]:
-    """(새로 받은 사진 수, 사용자에게 보일 경고 — 없으면 빈 문자열). 계정·연결 문제는 KidsnoteError.
-    after_entry(): 사진을 받은 글 하나가 끝날 때마다 (NAS 에 바로 올리기)"""
+@dataclass
+class Result:
+    added: int = 0          # 새로 받은 사진
+    notes: int = 0          # 본 글(새로 넣거나 고친 것)
+    warning: str = ""       # 사용자에게 보일 한 줄 (없으면 빈 문자열)
+    stopped: bool = False   # 중단 요청으로 멈춤
+
+
+def run(source: Source, *, start: date | None = None, end: date | None = None, full: bool = False,
+        after_entry=None, should_stop=None, progress=None) -> Result:
+    """알림장·앨범을 최신순으로 본다. 계정·연결 문제는 KidsnoteError.
+
+    start~end: 이 기간에 쓴 글만 (수집). full=False(자동 확인)면 바뀌지 않은 글이 STOP_AFTER 개 이어질 때 멈춘다.
+    after_entry(): 사진을 받은 글 하나가 끝날 때마다 (NAS 에 바로 올리기)
+    should_stop(): True 면 지금 글까지 하고 멈춘다 (쉬는 중에도 본다)
+    progress(result, day): 글 하나를 볼 때마다 (진행 표시 · 맡고 있다는 표시)
+    """
     account = kidsnote_of(source.group_id)
     if account is None:
         raise KidsnoteError("키즈노트 연결이 없어요. 설정에서 다시 연결해 주세요.")
@@ -49,45 +65,69 @@ def run(source: Source, after_entry=None) -> tuple[int, str]:
     known = {(k, e): (nid, m) for nid, k, e, m in
              Note.objects.filter(source=source).values_list("id", "kind", "external_id", "modified")}
     have = set(Photo.objects.filter(source=source, external_id__isnull=False).values_list("external_id", flat=True))
-    first_run = not known
-    added, failures = 0, []
+    result, failures = Result(), []
     last_batch = 0.0  # 마지막으로 사진을 받은 때 (monotonic)
+    stop = should_stop or (lambda: False)
     for entries in (client.reports(child), client.albums(child)):
-        same_streak = 0
+        same_streak = older_streak = 0
         for e in entries:
+            if stop():
+                result.stopped = True
+                break
+            if end and e.date > end:
+                continue
+            if start and e.date < start:
+                older_streak += 1
+                if older_streak >= OLDER_STOP:  # 최신순이라 기간보다 예전 글이 이어지면 끝 (순서가 조금 섞여도 되게)
+                    break
+                continue
+            older_streak = 0
             old = known.get((e.kind, e.id))
             missing = [m for m in e.images if media_key(m.url, m.id) not in have]
+            if progress:
+                progress(result, e.date)
             if old and old[1] == e.modified and not missing:
                 same_streak += 1
-                if not first_run and same_streak >= STOP_AFTER:
+                if not full and same_streak >= STOP_AFTER:
                     break
                 continue
             same_streak = 0
-            # 맡고 있다는 표시 (오래 걸려도 다른 일꾼이 같은 아이를 또 가져오지 않게)
-            Source.objects.filter(id=source.id).update(sync_started_at=timezone.now())
             note = _save_note(source, e, old[0] if old else None)
+            result.notes += 1
             if missing:
-                gap = settings.KIDSNOTE_ENTRY_PAUSE_SECONDS - (clock.monotonic() - last_batch)
-                if last_batch and gap > 0:
-                    clock.sleep(gap)
+                if last_batch and _rest(settings.KIDSNOTE_ENTRY_PAUSE_SECONDS - (clock.monotonic() - last_batch), stop):
+                    result.stopped = True
+                    break
                 last_batch = clock.monotonic()
             for m in missing:
                 key = media_key(m.url, m.id)
                 try:
                     _save_photo(source, note, e, client.download(m.url), m.filename, key)
                     have.add(key)
-                    added += 1
+                    result.added += 1
                 except (KidsnoteError, images.BadImage) as err:
                     log.warning("키즈노트 사진 %s 실패: %s", key, err)
                     failures.append(str(err) if isinstance(err, KidsnoteError) else "사진 파일을 읽지 못했어요.")
             if missing and after_entry:
                 after_entry()
-            # 이미 있던 사진이 다른 글에 붙어 있었으면 (같은 사진을 앨범·알림장에 같이 올리는 일) 처음 글 그대로 둔다
-    warning = ""
+            if progress:
+                progress(result, e.date)
+        if result.stopped:
+            break
     if failures:
         reason, _ = Counter(failures).most_common(1)[0]
-        warning = f"키즈노트 사진 {len(failures)}장을 받지 못했어요 ({reason}). 다음 확인 때 다시 받아요."[:300]
-    return added, warning
+        result.warning = f"키즈노트 사진 {len(failures)}장을 받지 못했어요 ({reason}). 다음 확인 때 다시 받아요."[:300]
+    return result
+
+
+def _rest(seconds: float, stop) -> bool:
+    """알림장 사이 쉬기. 그사이 중단하면 True"""
+    until = clock.monotonic() + max(0.0, seconds)
+    while (left := until - clock.monotonic()) > 0:
+        if stop():
+            return True
+        clock.sleep(min(left, 3.0))
+    return False
 
 
 def _save_note(source: Source, e: Entry, note_id: int | None) -> Note:

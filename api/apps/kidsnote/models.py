@@ -38,3 +38,27 @@ class KidsnoteAccount(models.Model):
 
 def kidsnote_of(group_id: int) -> KidsnoteAccount | None:
     return KidsnoteAccount.objects.filter(group_id=group_id).first()
+
+
+class Collection(models.Model):
+    """관리자가 정한 기간의 알림장·앨범 모으기 한 번 (키즈노트 전용 일꾼이 하나씩, 알림장 사이 1분씩 쉬며).
+    중단하면 지금 글까지 하고 멈춘다. 이미 받은 사진은 다시 받지 않아 같은 기간을 다시 해도 이어서 된다."""
+    PENDING, RUNNING, DONE, STOPPED, FAILED = "pending", "running", "done", "stopped", "failed"
+
+    source = models.ForeignKey("photos.Source", on_delete=models.CASCADE, related_name="collections")
+    start = models.DateField(null=True, blank=True)   # 비면 처음부터
+    end = models.DateField(null=True, blank=True)     # 비면 지금까지
+    status = models.CharField(max_length=10, default=PENDING)
+    stop_requested = models.BooleanField(default=False)
+    notes = models.PositiveIntegerField(default=0)     # 넣거나 고친 글
+    photos = models.PositiveIntegerField(default=0)    # 새로 받은 사진
+    current_date = models.DateField(null=True, blank=True)  # 지금 보는 글의 날짜
+    error = models.CharField(max_length=300, blank=True)
+    created_by = models.ForeignKey("auth.User", null=True, on_delete=models.SET_NULL, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    started_at = models.DateTimeField(null=True, blank=True)
+    heartbeat_at = models.DateTimeField(null=True, blank=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        indexes = [models.Index(fields=["status", "created_at"], name="ix_collection_status")]

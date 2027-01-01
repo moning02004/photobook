@@ -32,7 +32,13 @@ def due():
 
 
 def run_once() -> int:
+    """관리자가 시작한 수집 먼저 (하나씩), 그다음 자동 확인"""
+    from apps.kidsnote import collect
+    from apps.kidsnote.models import Collection
     from apps.photos import sync
+    collect.requeue_stale()
+    for cid in list(Collection.objects.filter(status=Collection.PENDING).order_by("created_at").values_list("id", flat=True)):
+        collect.run(cid)
     total = 0
     for sid in list(due().values_list("id", flat=True)):
         total += sync.sync(sid)

@@ -139,11 +139,16 @@ def _sync_kidsnote(source: Source) -> int:
         account = KidsnoteAccount.objects.filter(group_id=source.group_id).first()
         if account:
             nas_warning[0] = kidsnote_nas.save(account, source) or nas_warning[0]
+    def beat(result, day):  # 맡고 있다는 표시 (오래 걸려도 다른 일꾼이 같은 아이를 또 가져오지 않게)
+        Source.objects.filter(id=source.id).update(sync_started_at=timezone.now())
     try:
-        added, warning = kidsnote_sync.run(source, after_entry=to_nas)
+        # 자동 확인: 늘 최근 AUTO_DAYS 일만 (새 글은 6시간마다 보니 넉넉하다). 더 예전 것은 관리자가 '수집'으로
+        start = timezone.localdate() - timedelta(days=kidsnote_sync.AUTO_DAYS)
+        result = kidsnote_sync.run(source, start=start, after_entry=to_nas, progress=beat)
+        added = result.added
         KidsnoteAccount.objects.filter(group_id=source.group_id).update(last_ok_at=now, last_error="")
         to_nas()  # 남은 것 (예: 전에 실패한 것)
-        warning = warning or nas_warning[0]
+        warning = result.warning or nas_warning[0]
     except KidsnoteError as e:
         KidsnoteAccount.objects.filter(group_id=source.group_id).update(last_error=str(e)[:300])
         Source.objects.filter(id=source.id).update(sync_status="failed", sync_error=str(e)[:300], synced_at=now)

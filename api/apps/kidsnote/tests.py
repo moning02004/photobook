@@ -6,7 +6,7 @@ from django.test import TestCase, override_settings
 from apps.kidsnote import client as kn
 from apps.kidsnote import worker
 from apps.kidsnote.client import Child, Client, Entry, KidsnoteError, Media, parse_entry
-from apps.kidsnote.models import KidsnoteAccount
+from apps.kidsnote.models import Collection, KidsnoteAccount
 from apps.photos import sync
 from apps.photos.models import Book, Note, Photo, Source
 from apps.photos.tests import Base, jpeg
@@ -157,11 +157,18 @@ class FlowTest(Base):
         self.assertEqual(r.status_code, 200, r.content)
         return r.json()
 
-    def add_child(self):
+    def add_child(self, collect: dict | None = None):
+        """아이를 넣고 (자동 확인은 최근 2주뿐이라 예전 글은 없다) 기간 없이 수집해 다 가져온다"""
         r = self.api.post(f"/api/groups/{self.group.id}/kidsnote/children", {"child_id": 7}, format="json")
         self.assertEqual(r.status_code, 201, r.content)
-        self.assertEqual(worker.run_once(), Photo.objects.filter(source_id=r.json()["id"]).count())  # 전용 일꾼이 가져온다
-        return Source.objects.get(id=r.json()["id"])
+        sid = r.json()["id"]
+        worker.run_once()
+        self.assertEqual(Photo.objects.filter(source_id=sid).count(), 0)  # 예전 글(2026년 10월)은 자동으로 안 가져온다
+        r = self.api.post(f"/api/groups/{self.group.id}/kidsnote/collections", {"source_id": sid} | (collect or {}), format="json")
+        self.assertEqual(r.status_code, 201, r.content)
+        worker.run_once()
+        self.collection = Collection.objects.get(id=r.json()["id"])
+        return Source.objects.get(id=sid)
 
     def test_connect_add_child_and_import(self):
         data = self.connect()
@@ -179,21 +186,34 @@ class FlowTest(Base):
         self.assertTrue(p.original_key)
         src.refresh_from_db()
         self.assertEqual((src.sync_status, src.sync_error), ("idle", ""))
-        # 다시 확인: 바뀐 것만 — 새 사진 받지 않음, 고친 글은 본문만 바뀜
+        # 예전 글이 고쳐지면: 자동 확인(최근 2주)은 안 보고, 그 기간을 다시 수집하면 본문만 바뀐다 (사진은 다시 안 받음)
         self.kn.reports_data[1].content, self.kn.reports_data[1].modified = "낮잠을 두 시간 잤어요.", "b"
         sync.sync(src.id)
+        self.assertEqual(Note.objects.get(source=src, external_id=12).content, "낮잠을 푹 잤어요.")
+        self.api.post(f"/api/groups/{self.group.id}/kidsnote/collections",
+                      {"source_id": src.id, "start": "2026-10-02", "end": "2026-10-02"}, format="json")
+        worker.run_once()
         self.assertEqual(len(self.kn.downloads), 4)
-        self.assertEqual(worker.run_once(), 0)  # 방금 했으니 6시간 뒤에
         self.assertEqual(Note.objects.get(source=src, external_id=12).content, "낮잠을 두 시간 잤어요.")
 
     def test_waits_between_reports_not_between_photos(self):
         self.connect()
-        slept = []
-        with override_settings(KIDSNOTE_ENTRY_PAUSE_SECONDS=60), mock.patch("apps.kidsnote.sync.clock.sleep", side_effect=slept.append):
+        rests = []
+
+        def rest(seconds, stop):
+            rests.append(seconds)
+            return False
+        with override_settings(KIDSNOTE_ENTRY_PAUSE_SECONDS=60), mock.patch("apps.kidsnote.sync._rest", side_effect=rest):
             self.add_child()
         # 사진 있는 글 3편(알림장 2 + 앨범 1) → 사이 2번만 쉰다, 한 글 안의 사진끼리는 안 쉰다
-        self.assertEqual(len(slept), 2)
-        self.assertTrue(all(55 < s <= 60 for s in slept))
+        self.assertEqual(len(rests), 2)
+        self.assertTrue(all(55 < x <= 60 for x in rests))
+
+    def test_rest_wakes_up_when_stopped(self):
+        from apps.kidsnote import sync as kn_sync
+        flags = iter([False, False, True])
+        with mock.patch("apps.kidsnote.sync.clock.sleep"):
+            self.assertTrue(kn_sync._rest(60, lambda: next(flags)))
 
     def test_tick_and_books_do_not_run_kidsnote(self):
         from django.core.management import call_command
@@ -206,6 +226,74 @@ class FlowTest(Base):
         self.api.post(f"/api/sources/{r.json()['id']}/sync")
         self.assertEqual(self.kn.downloads, [])
         self.assertEqual(list(worker.due().values_list("id", flat=True)), [r.json()["id"]])
+
+    def test_auto_check_takes_only_recent_two_weeks(self):
+        from django.utils import timezone
+        self.connect()
+        today = timezone.localdate()
+        self.kn.reports_data.insert(0, Entry("report", 30, today, "", "오늘 일", "선생님", "a",
+                                             [Media(700, "https://img.kidsnote.com/t.jpg", "t.jpg")]))
+        r = self.api.post(f"/api/groups/{self.group.id}/kidsnote/children", {"child_id": 7}, format="json")
+        worker.run_once()
+        self.assertEqual(list(Photo.objects.filter(source_id=r.json()["id"]).values_list("external_id", flat=True)), [700])
+
+    def test_collect_only_the_period(self):
+        self.connect()
+        src = self.add_child({"start": "2026-10-02", "end": "2026-10-03"})
+        self.assertEqual(sorted(Note.objects.filter(source=src).values_list("external_id", flat=True)), [11, 12])
+        c = self.collection
+        self.assertEqual((c.status, c.notes, c.photos), (Collection.DONE, 2, 3))
+        listed = self.api.get(f"/api/groups/{self.group.id}/kidsnote/collections").json()
+        self.assertEqual((listed[0]["child"], listed[0]["start"], listed[0]["status"]), ("민준", "2026-10-02", "done"))
+
+    def test_stop_while_collecting(self):
+        self.connect()
+        r = self.api.post(f"/api/groups/{self.group.id}/kidsnote/children", {"child_id": 7}, format="json")
+        sid = r.json()["id"]
+        cid = self.api.post(f"/api/groups/{self.group.id}/kidsnote/collections", {"source_id": sid}, format="json").json()["id"]
+        real = self.kn.download
+
+        def download_then_stop(url):  # 첫 글을 받는 동안 관리자가 중단을 누른다
+            self.api.post(f"/api/kidsnote/collections/{cid}/stop")
+            return real(url)
+        self.kn.download = download_then_stop
+        worker.run_once()
+        c = Collection.objects.get(id=cid)
+        self.assertEqual(c.status, Collection.STOPPED)
+        self.assertEqual(Note.objects.filter(source_id=sid).count(), 1)  # 지금 글까지만
+        self.assertEqual(Source.objects.get(id=sid).sync_status, "idle")
+        # 같은 기간을 다시 하면 이어서 (받은 사진은 건너뜀)
+        self.kn.download = real
+        before = len(self.kn.downloads)
+        self.api.post(f"/api/groups/{self.group.id}/kidsnote/collections", {"source_id": sid}, format="json")
+        worker.run_once()
+        self.assertEqual(len(self.kn.downloads) - before, 2)  # 남은 사진만 (c, d)
+
+    def test_stop_before_start_and_one_at_a_time(self):
+        self.connect()
+        sid = self.api.post(f"/api/groups/{self.group.id}/kidsnote/children", {"child_id": 7}, format="json").json()["id"]
+        url = f"/api/groups/{self.group.id}/kidsnote/collections"
+        cid = self.api.post(url, {"source_id": sid, "start": "2026-10-01"}, format="json").json()["id"]
+        self.assertEqual(self.api.post(url, {"source_id": sid}, format="json").status_code, 400)  # 하나씩
+        self.assertEqual(self.api.post(url, {"source_id": sid, "start": "2026-10-05", "end": "2026-10-01"},
+                                       format="json").status_code, 400)
+        self.assertEqual(self.api.post(f"/api/kidsnote/collections/{cid}/stop").json()["status"], "stopped")
+        worker.run_once()
+        self.assertEqual(self.kn.downloads, [])
+
+    def test_cut_off_collection_is_picked_up_again(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+        self.connect()
+        sid = self.api.post(f"/api/groups/{self.group.id}/kidsnote/children", {"child_id": 7}, format="json").json()["id"]
+        old = timezone.now() - timedelta(minutes=30)
+        c = Collection.objects.create(source_id=sid, status=Collection.RUNNING, heartbeat_at=old)
+        Source.objects.filter(id=sid).update(sync_status="running", sync_started_at=old)
+        worker.run_once()
+        c.refresh_from_db()
+        self.assertEqual(c.status, Collection.DONE)
+        self.assertEqual(Photo.objects.filter(source_id=sid).count(), 4)
 
     def test_not_admin_cannot_connect(self):
         from apps.groups.models import Membership

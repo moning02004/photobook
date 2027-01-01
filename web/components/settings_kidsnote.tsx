@@ -5,12 +5,12 @@
 import {useQuery, useQueryClient} from "@tanstack/react-query";
 import {type FormEvent, useState} from "react";
 import toast from "react-hot-toast";
-import {LuBaby, LuNotebookPen, LuPlus} from "react-icons/lu";
+import {LuBaby, LuDownload, LuNotebookPen, LuPlus, LuSquare} from "react-icons/lu";
 import {ask} from "@/components/dialog";
 import {Button, Card, Field, SectionTitle, Sheet, inputClass} from "@/components/ui";
 import {api, toastError} from "@/lib/api";
 import {ago} from "@/lib/format";
-import type {Group, Kidsnote, KidsnoteChild, KidsnoteNasSave} from "@/lib/types";
+import type {Collection, Group, Kidsnote, KidsnoteChild, KidsnoteNasSave, Source} from "@/lib/types";
 
 const NAS_SAVE: {key: KidsnoteNasSave; label: string}[] = [
     {key: "albums", label: "앨범 사진만"},
@@ -38,7 +38,7 @@ export function KidsnoteSection({group}: {group: Group}) {
         setAdding(c.id);
         try {
             await api(`/groups/${group.id}/kidsnote/children`, {method: "POST", body: {child_id: c.id}});
-            toast.success(`${c.name} 알림장·앨범을 가져오기 시작했어요`);
+            toast.success(`${c.name}: 최근 2주 것을 가져와요. 더 예전 것은 '수집'으로 가져와요.`);
             await refresh();
         } catch (e) { toastError(e); } finally { setAdding(null); }
     };
@@ -69,7 +69,7 @@ export function KidsnoteSection({group}: {group: Group}) {
                                                 <span className="block text-[14px] font-semibold text-ink truncate">{c.name}</span>
                                                 <span className="block text-[12px] text-ink3 truncate">{[c.center, c.class_name].filter(Boolean).join(" · ")}</span>
                                             </span>
-                                            {c.added ? <span className="text-[12.5px] text-ink3">가져오는 중</span> : (
+                                            {c.added ? <span className="text-[12.5px] text-ink3">넣음</span> : (
                                                 <Button variant="secondary" busy={adding === c.id} onClick={() => addChild(c)} className="!h-9 !px-3 !text-[13px]">
                                                     <LuPlus size={15}/>가져오기
                                                 </Button>
@@ -77,6 +77,7 @@ export function KidsnoteSection({group}: {group: Group}) {
                                         </div>
                                     ))}
                                 </div>
+                                <Collections group={group}/>
                                 <div className="mt-3 flex gap-2">
                                     <Button variant="secondary" onClick={() => setOpen(true)} className="flex-1 !h-11 !text-[14px]">고치기</Button>
                                     <Button variant="ghost" onClick={disconnect} className="!h-11 !text-[14px] text-bad">연결 끊기</Button>
@@ -141,6 +142,122 @@ function KidsnoteSheet({open, onClose, group, kn, onDone}: {
                     </Field>
                 ) : null}
                 <Button type="submit" busy={busy} className="mt-2">{kn ? "저장" : "로그인하고 저장"}</Button>
+            </form>
+        </Sheet>
+    );
+}
+
+// ---- 수집: 기간을 정해 알림장·앨범 모으기 (알림장 사이 1분씩 쉬며 천천히, 중단 가능) ----
+
+const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+type RangeKey = "1m" | "3m" | "year" | "lastyear" | "all" | "custom";
+const RANGES: {key: RangeKey; label: string; range: () => {start: string; end: string}}[] = [
+    {key: "1m", label: "최근 1개월", range: () => { const t = new Date(); return {start: iso(new Date(t.getFullYear(), t.getMonth() - 1, t.getDate())), end: iso(t)}; }},
+    {key: "3m", label: "최근 3개월", range: () => { const t = new Date(); return {start: iso(new Date(t.getFullYear(), t.getMonth() - 3, t.getDate())), end: iso(t)}; }},
+    {key: "year", label: "올해", range: () => { const t = new Date(); return {start: iso(new Date(t.getFullYear(), 0, 1)), end: iso(t)}; }},
+    {key: "lastyear", label: "작년", range: () => { const y = new Date().getFullYear() - 1; return {start: `${y}-01-01`, end: `${y}-12-31`}; }},
+    {key: "all", label: "전체", range: () => ({start: "", end: ""})},
+    {key: "custom", label: "직접", range: () => ({start: "", end: ""})},
+];
+const STATUS: Record<Collection["status"], string> = {pending: "곧 시작해요", running: "수집 중", done: "끝났어요", stopped: "중단했어요", failed: "실패"};
+const dot = (d: string | null) => (d ? d.replaceAll("-", ".") : "");
+
+function Collections({group}: {group: Group}) {
+    const qc = useQueryClient();
+    const {data: rows} = useQuery({
+        queryKey: ["kidsnote-collections", group.id],
+        queryFn: () => api<Collection[]>(`/groups/${group.id}/kidsnote/collections`),
+        refetchInterval: (q) => ((q.state.data ?? []).some((c) => c.status === "pending" || c.status === "running") ? 5000 : false),
+    });
+    const [open, setOpen] = useState(false);
+    const stop = async (c: Collection) => {
+        if (!(await ask({title: "수집을 멈출까요?", body: "지금 알림장까지만 받고 멈춰요. 받은 사진은 남아요.", confirm: "멈추기", danger: true}))) return;
+        try {
+            await api(`/kidsnote/collections/${c.id}/stop`, {method: "POST"});
+            await qc.invalidateQueries({queryKey: ["kidsnote-collections"]});
+        } catch (e) { toastError(e); }
+    };
+    return (
+        <div className="mt-4 pt-3 border-t border-line">
+            <div className="flex items-center justify-between">
+                <p className="text-[13.5px] font-bold text-ink">수집</p>
+                <Button variant="secondary" onClick={() => setOpen(true)} className="!h-9 !px-3 !text-[13px]"><LuDownload size={15}/>기간 정해 수집</Button>
+            </div>
+            {(rows ?? []).length === 0 ? <p className="mt-2 text-[12.5px] text-ink3">자동으로는 최근 2주 것만 가져와요. 예전 알림장은 기간을 정해 수집해요.</p> : null}
+            <div className="mt-1 divide-y divide-line">
+                {(rows ?? []).slice(0, 6).map((c) => {
+                    const active = c.status === "pending" || c.status === "running";
+                    return (
+                        <div key={c.id} className="py-2.5 flex items-center gap-3">
+                            <span className="flex-1 min-w-0">
+                                <span className="block text-[13.5px] font-semibold text-ink truncate">
+                                    {c.child} · {c.start || c.end ? `${dot(c.start) || "처음"} ~ ${dot(c.end) || "지금"}` : "전체"}
+                                </span>
+                                <span className={`block text-[12px] truncate ${c.status === "failed" ? "text-bad" : "text-ink3"}`}>
+                                    {c.status === "running" && c.stop_requested ? "멈추는 중…" : STATUS[c.status]}
+                                    {c.status === "running" && c.current_date ? ` · ${dot(c.current_date)} 글` : ""}
+                                    {` · 알림장 ${c.notes}편 · 사진 ${c.photos}장`}
+                                    {c.error ? ` · ${c.error}` : ""}
+                                </span>
+                            </span>
+                            {active && !c.stop_requested ? (
+                                <Button variant="ghost" onClick={() => stop(c)} className="!h-9 !px-3 !text-[13px] text-bad"><LuSquare size={13}/>중단</Button>
+                            ) : null}
+                        </div>
+                    );
+                })}
+            </div>
+            <CollectSheet key={String(open)} open={open} onClose={() => setOpen(false)} group={group}/>
+        </div>
+    );
+}
+
+function CollectSheet({open, onClose, group}: {open: boolean; onClose: () => void; group: Group}) {
+    const qc = useQueryClient();
+    const {data: sources} = useQuery({queryKey: ["sources", group.id], queryFn: () => api<Source[]>(`/groups/${group.id}/sources`), enabled: open});
+    const kids = (sources ?? []).filter((s) => s.kind === "kidsnote");
+    const [sourceId, setSourceId] = useState<number | null>(null);
+    const [key, setKey] = useState<RangeKey>("3m");
+    const [custom, setCustom] = useState({start: "", end: ""});
+    const [busy, setBusy] = useState(false);
+    const picked = sourceId ?? kids[0]?.id ?? null;
+    const {start, end} = key === "custom" ? custom : RANGES.find((r) => r.key === key)!.range();
+    const bad = !!(start && end && end < start);
+    const submit = async (e: FormEvent) => {
+        e.preventDefault();
+        if (!picked) return;
+        setBusy(true);
+        try {
+            await api(`/groups/${group.id}/kidsnote/collections`, {method: "POST", body: {source_id: picked, start: start || null, end: end || null}});
+            toast.success("1분 안에 수집을 시작해요");
+            await qc.invalidateQueries({queryKey: ["kidsnote-collections"]});
+            onClose();
+        } catch (err) { toastError(err); } finally { setBusy(false); }
+    };
+    const chip = (active: boolean) => `h-9 px-3.5 rounded-full text-[13px] font-semibold cursor-pointer ${active ? "bg-accent text-white" : "bg-fill text-ink2"}`;
+    return (
+        <Sheet open={open} onClose={onClose} title="기간 정해 수집">
+            <form onSubmit={submit} className="flex flex-col gap-3.5">
+                {kids.length === 0 ? <p className="text-[13.5px] text-ink3">먼저 위에서 아이를 넣어 주세요.</p> : (
+                    <Field label="아이">
+                        <div className="flex gap-1.5 flex-wrap">
+                            {kids.map((k) => <button key={k.id} type="button" onClick={() => setSourceId(k.id)} className={chip(picked === k.id)}>{k.name}</button>)}
+                        </div>
+                    </Field>
+                )}
+                <Field label="기간" hint="알림장 하나를 받고 1분씩 쉬어요. 길게 잡으면 몇 시간 걸려요. 중간에 멈춰도 받은 것은 남고, 다시 하면 이어서 받아요.">
+                    <div className="flex gap-1.5 flex-wrap">
+                        {RANGES.map((r) => <button key={r.key} type="button" onClick={() => setKey(r.key)} className={chip(key === r.key)}>{r.label}</button>)}
+                    </div>
+                </Field>
+                {key === "custom" ? (
+                    <div className="grid grid-cols-2 gap-2">
+                        <Field label="부터"><input type="date" className={inputClass} value={custom.start} onChange={(e) => setCustom((c) => ({...c, start: e.target.value}))}/></Field>
+                        <Field label="까지"><input type="date" className={inputClass} value={custom.end} onChange={(e) => setCustom((c) => ({...c, end: e.target.value}))}/></Field>
+                    </div>
+                ) : null}
+                {bad ? <p className="text-[12.5px] text-bad px-1">끝나는 날이 시작하는 날보다 앞이에요.</p> : null}
+                <Button type="submit" busy={busy} disabled={!picked || bad} className="mt-2">수집 시작</Button>
             </form>
         </Sheet>
     );

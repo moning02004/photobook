@@ -1,4 +1,7 @@
 """키즈노트 연결 (관리자만 넣고 고친다). 아이디·비밀번호는 돌려주지 않는다."""
+from datetime import date
+
+from django.http import Http404
 from django.utils import timezone
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
@@ -6,7 +9,7 @@ from rest_framework.views import APIView
 
 from apps.groups.access import membership, owner
 from apps.kidsnote.client import Client, KidsnoteError
-from apps.kidsnote.models import KidsnoteAccount, kidsnote_of
+from apps.kidsnote.models import Collection, KidsnoteAccount, kidsnote_of
 from apps.photos.models import Source
 from apps.photos.serializers import source_json
 
@@ -114,3 +117,61 @@ class KidsnoteChildrenView(APIView):
                      weekly_best=bool(request.data.get("weekly_best", False)))
         src.save()  # synced_at 이 비어 있어 전용 일꾼이 1분 안에 가져오기 시작한다
         return Response(source_json(src, 0), status=201)
+
+
+# ---- 수집 ------------------------------------------------------------------------
+
+def collection_json(c: Collection) -> dict:
+    return {"id": c.id, "source_id": c.source_id, "child": c.source.name, "start": c.start.isoformat() if c.start else None,
+            "end": c.end.isoformat() if c.end else None, "status": c.status, "stop_requested": c.stop_requested,
+            "notes": c.notes, "photos": c.photos, "current_date": c.current_date.isoformat() if c.current_date else None,
+            "error": c.error, "created_at": c.created_at.isoformat(),
+            "finished_at": c.finished_at.isoformat() if c.finished_at else None}
+
+
+def _day(v) -> date | None:
+    if not v:
+        return None
+    return date.fromisoformat(str(v)[:10])
+
+
+class CollectionListView(APIView):
+    def get(self, request, group_id):
+        membership(request.user, group_id)
+        rows = Collection.objects.filter(source__group_id=group_id).select_related("source").order_by("-created_at")[:20]
+        return Response([collection_json(c) for c in rows])
+
+    def post(self, request, group_id):
+        """{source_id, start?, end?} — 기간을 비우면 처음부터·지금까지"""
+        m = owner(request.user, group_id)
+        if kidsnote_of(group_id) is None:
+            return Response({"detail": "키즈노트를 먼저 연결해 주세요."}, status=400)
+        src = Source.objects.filter(id=request.data.get("source_id"), group=m.group, kind=Source.KIDSNOTE).first()
+        if src is None:
+            return Response({"source_id": ["아이를 골라 주세요."]}, status=400)
+        try:
+            start, end = _day(request.data.get("start")), _day(request.data.get("end"))
+        except ValueError:
+            return Response({"start": ["날짜를 확인해 주세요."]}, status=400)
+        if start and end and end < start:
+            return Response({"end": ["끝나는 날이 시작하는 날보다 앞이에요."]}, status=400)
+        if Collection.objects.filter(source=src, status__in=[Collection.PENDING, Collection.RUNNING]).exists():
+            return Response({"detail": "이 아이는 이미 수집하고 있어요. 끝나거나 중단한 뒤에 해 주세요."}, status=400)
+        c = Collection.objects.create(source=src, start=start, end=end, created_by=request.user)
+        c.source = src
+        return Response(collection_json(c), status=201)  # 전용 일꾼이 1분 안에 시작한다
+
+
+class CollectionStopView(APIView):
+    def post(self, request, collection_id):
+        c = Collection.objects.select_related("source").filter(id=collection_id).first()
+        if c is None:
+            raise Http404
+        owner(request.user, c.source.group_id)
+        if c.status == Collection.PENDING:
+            Collection.objects.filter(id=c.id, status=Collection.PENDING).update(
+                status=Collection.STOPPED, stop_requested=True, finished_at=timezone.now())
+        elif c.status == Collection.RUNNING:
+            Collection.objects.filter(id=c.id).update(stop_requested=True)  # 지금 알림장까지 하고 멈춘다
+        c.refresh_from_db()
+        return Response(collection_json(c))

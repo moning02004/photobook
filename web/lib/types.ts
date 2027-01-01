@@ -63,6 +63,12 @@ export type Nas = {base_url: string; account: string; verify_ssl: boolean; uploa
 
 export type KidsnoteNasSave = "off" | "albums" | "all"
 export type Kidsnote = {username: string; nas_save: KidsnoteNasSave; nas_album_name: string; last_ok_at: string | null; last_error: string}
+export type CollectionStatus = "pending" | "running" | "done" | "stopped" | "failed"
+export type Collection = {
+    id: number; source_id: number; child: string; start: string | null; end: string | null; status: CollectionStatus
+    stop_requested: boolean; notes: number; photos: number; current_date: string | null; error: string
+    created_at: string; finished_at: string | null
+}
 export type KidsnoteChild = {id: number; name: string; center: string; class_name: string; enrollment: number | null; added: boolean}
 
 export type PhotoPage = {items: Photo[]; next: string | null}
