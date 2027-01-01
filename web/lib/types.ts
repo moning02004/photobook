@@ -52,6 +52,15 @@ export type Export = {
 
 // 키즈노트 알림장·앨범 한 편 (그날 선생님이 쓴 글)
 export type Note = {id: number; kind: "report" | "album"; date: string; title: string; content: string; author: string}
+/** 알림장 한 편 (글 + 그 사진 + 있으면 생활 기록·공감·댓글 수) */
+export type NoteRecord = {label: string; value: string}
+export type DayNote = Note & {
+    source_id: number; child: string; class_name: string; photos: Photo[]
+    records: NoteRecord[]; likes: number | null; comments: number | null
+    newer?: number | null; older?: number | null
+}
+export type NotePage = {items: DayNote[]; next: string | null; more: boolean; stats?: NoteStats}
+export type NoteStats = {notes: number; reports: number; albums: number; photos: number; first: string | null; last: string | null}
 export type BookDetail = Book & {items: Photo[]; notes?: Note[]; exports: Export[]; source_ids: number[]}
 
 export type Home = {

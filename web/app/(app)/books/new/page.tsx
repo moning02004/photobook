@@ -67,7 +67,7 @@ export default function NewBookPage() {
                 <SectionTitle right={<span className="text-[12px] text-ink4">안 고르면 전체</span>}>사진 모음</SectionTitle>
                 {isLoading ? <Loading/> : !sources?.length ? (
                     <Card><Empty title="사진 모음이 없어요"
-                                 action={<Link href="/settings#sources" className="text-accent-text font-bold">사진 모음 넣기</Link>}/></Card>
+                                 action={<Link href="/settings/sources" className="text-accent-text font-bold">사진 모음 넣기</Link>}/></Card>
                 ) : (
                     <Card className="overflow-hidden">
                         {sources.map((s) => {

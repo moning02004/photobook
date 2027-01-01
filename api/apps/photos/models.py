@@ -62,6 +62,8 @@ class Note(models.Model):
     content = EncryptedTextField(blank=True, default="")
     author = models.CharField(max_length=80, blank=True)
     modified = models.CharField(max_length=80, blank=True)   # 바뀌었는지 보는 값
+    # 키즈노트가 준 글 정보 그대로 (JSON, 암호화 · 사진 목록은 뺌). 생활 기록·공감 수 등은 여기서 읽는다 (apps.kidsnote.extra)
+    raw = EncryptedTextField(blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

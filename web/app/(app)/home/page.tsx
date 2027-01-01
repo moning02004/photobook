@@ -4,14 +4,15 @@ import {useQuery, useQueryClient} from "@tanstack/react-query";
 import Link from "next/link";
 import {useRouter} from "next/navigation";
 import {type FormEvent, useState} from "react";
-import {LuArrowUp, LuChevronRight, LuImagePlus, LuRefreshCw, LuServer, LuSparkles} from "react-icons/lu";
+import {LuArrowUp, LuChevronRight, LuImagePlus, LuNotebookPen, LuRefreshCw, LuServer, LuSparkles} from "react-icons/lu";
+import {shortDate} from "@/components/daynote/text";
 import {GroupSwitcher} from "@/components/group_switcher";
 import {BookCard, Tile} from "@/components/photo_bits";
 import {Card, Empty, Loading, PageHeader, SectionTitle} from "@/components/ui";
 import {api, toastError} from "@/lib/api";
-import {PROMPT_IDEAS, ago} from "@/lib/format";
+import {PROMPT_IDEAS} from "@/lib/format";
 import {useCurrentGroup} from "@/lib/group";
-import type {Book, Home} from "@/lib/types";
+import type {Book, Home, NotePage} from "@/lib/types";
 
 export default function HomePage() {
     const group = useCurrentGroup()!;
@@ -44,6 +45,8 @@ export default function HomePage() {
 
     if (isLoading || !data) return <div><PageHeader title={<GroupSwitcher/>}/><Loading/></div>;
     const noSources = data.sources.length === 0;
+    const hasKidsnote = data.sources.some((s) => s.kind === "kidsnote");
+    const failed = data.sources.find((s) => s.sync_status === "failed");
 
     return (
         <div>
@@ -106,11 +109,13 @@ export default function HomePage() {
                     <Card className="mt-6 p-5">
                         <Empty title="사진 모음을 먼저 이어 주세요"
                                action={<div className="flex gap-2 justify-center">
-                                   <Link href="/settings#sources" className="h-11 px-4 rounded-2xl bg-accent text-on-accent font-bold text-[14px] inline-flex items-center gap-1.5"><LuServer size={16}/>사진 모음 넣기</Link>
+                                   <Link href="/settings/sources" className="h-11 px-4 rounded-2xl bg-accent text-on-accent font-bold text-[14px] inline-flex items-center gap-1.5"><LuServer size={16}/>사진 모음 넣기</Link>
                                    <Link href="/photos?upload=1" className="h-11 px-4 rounded-2xl bg-fill text-ink font-bold text-[14px] inline-flex items-center gap-1.5"><LuImagePlus size={16}/>직접 올리기</Link>
                                </div>}/>
                     </Card>
                 ) : null}
+
+                {hasKidsnote ? <LatestNote groupId={group.id}/> : null}
 
                 {data.books.length ? (
                     <>
@@ -130,24 +135,35 @@ export default function HomePage() {
                     </>
                 ) : null}
 
-                {data.sources.length ? (
-                    <>
-                        <SectionTitle right={<Link href="/settings#sources" className="text-[12.5px] text-ink3">관리</Link>}>사진 모음</SectionTitle>
-                        <Card className="overflow-hidden">
-                            {data.sources.map((s) => (
-                                <div key={s.id} className="flex items-center justify-between px-5 py-3 border-b border-line/70 last:border-0">
-                                    <span className="min-w-0">
-                                        <span className="block text-[14px] font-bold text-ink truncate">{s.name}</span>
-                                        <span className={`block text-[12px] ${s.sync_status === "failed" ? "text-bad" : "text-ink3"}`}>
-                                            {s.kind_label} · {s.photo_count ?? 0}장{s.kind === "upload" ? "" : ` · ${s.sync_status === "running" ? "가져오는 중" : s.sync_status === "failed" ? s.sync_error : `확인 ${ago(s.synced_at)}`}`}
-                                        </span>
-                                    </span>
-                                </div>
-                            ))}
-                        </Card>
-                    </>
+                {failed ? (
+                    <Link href="/settings/sources" className="mt-6 flex items-center justify-between rounded-2xl bg-bad-soft px-4 py-3 text-[13px] font-semibold text-bad">
+                        <span className="truncate">{failed.name}: {failed.sync_error || "가져오지 못했어요"}</span><LuChevronRight size={17}/>
+                    </Link>
                 ) : null}
             </div>
         </div>
+    );
+}
+
+/** 최근 알림장 한 편 (키즈노트를 이었을 때만) */
+function LatestNote({groupId}: {groupId: number}) {
+    const {data} = useQuery({queryKey: ["notes-latest", groupId], queryFn: () => api<NotePage>(`/groups/${groupId}/notes?limit=1`)});
+    const n = data?.items[0];
+    if (!n) return null;
+    const text = (n.title || n.content).replace(/\s+/g, " ").trim();
+    return (
+        <>
+            <SectionTitle right={<Link href="/notes" className="text-[12.5px] text-ink3">모두 보기</Link>}>최근 알림장</SectionTitle>
+            <Link href={`/notes/${n.id}`} className="flex gap-3.5 rounded-3xl bg-surface border border-line p-3.5 active:opacity-80">
+                {n.photos[0] ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={n.photos[0].thumb_url} alt="" className="w-20 h-20 rounded-2xl object-cover shrink-0"/>
+                ) : <span className="w-20 h-20 rounded-2xl bg-gold-soft text-gold flex items-center justify-center shrink-0"><LuNotebookPen size={24}/></span>}
+                <span className="flex-1 min-w-0 py-0.5">
+                    <span className="block text-[12px] font-bold text-gold">{shortDate(n.date)}{n.photos.length ? ` · 사진 ${n.photos.length}장` : ""}</span>
+                    <span className="mt-1 text-[14px] leading-snug text-ink line-clamp-3">{text || (n.photos.length ? "사진만 있는 날" : n.records.length ? "생활 기록만 있는 날" : "내용 없음")}</span>
+                </span>
+            </Link>
+        </>
     );
 }

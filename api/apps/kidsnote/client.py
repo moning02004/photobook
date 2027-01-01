@@ -60,8 +60,9 @@ class Entry:
     title: str
     content: str
     author: str
-    modified: str       # 바뀌었는지 보는 값 (수정 시각 · 댓글 수)
+    modified: str       # 바뀌었는지 보는 값 (수정 시각 · 댓글 수 · 저장 방식 판)
     images: list[Media] = field(default_factory=list)
+    raw: dict = field(default_factory=dict)  # 받은 글 정보 (사진 목록 뺌)
 
 
 def _first(d: dict, *keys, default=None):
@@ -105,6 +106,11 @@ def _media_list(d: dict) -> list[Media]:
     return out
 
 
+RAW_VERSION = "r2"  # 글 정보를 통째로 두기 시작한 판 (전에 받은 글도 한 번 다시 저장된다 — 사진은 다시 안 받음)
+_MEDIA_KEYS = {"attached_images", "attached_pictures", "pictures", "images", "attached_image", "picture",
+               "attached_video", "video", "attached_videos", "attached_files", "files", "attachments"}
+
+
 def parse_entry(kind: str, d: dict) -> Entry | None:
     try:
         eid = int(d["id"])
@@ -118,8 +124,8 @@ def parse_entry(kind: str, d: dict) -> Entry | None:
         author = _first(d["author"], "name", "username", default=author)
     text = _first(d, "content", "body", "report", default="")
     return Entry(kind=kind, id=eid, date=day, title=str(_first(d, "title", default=""))[:200], content=str(text),
-                 author=str(author)[:80], modified=f"{d.get('modified', '')}|{d.get('num_comments', '')}",
-                 images=_media_list(d))
+                 author=str(author)[:80], modified=f"{d.get('modified', '')}|{d.get('num_comments', '')}|{RAW_VERSION}",
+                 images=_media_list(d), raw={k: v for k, v in d.items() if k not in _MEDIA_KEYS})
 
 
 def _public_url(url: str) -> bool:

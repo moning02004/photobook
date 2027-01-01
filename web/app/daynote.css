@@ -1,0 +1,67 @@
+/* 하루의 알림장 (components/daynote). 종이 느낌이라 다크 화면에서도 밝은 종이로 둔다. */
+.dn {
+  --dn-text: #393730;
+  background: var(--dn-paper);
+  color: var(--dn-text);
+  border-radius: 22px;
+  padding: 0 clamp(18px, 5.5vw, 28px) 24px;
+  font-size: 15px;
+  line-height: 1.8;
+  letter-spacing: -0.025em;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  box-shadow: 0 1px 0 rgba(0,0,0,.03), 0 12px 30px -22px rgba(60,40,20,.45);
+}
+.dn-head { position: relative; padding: 28px 0 20px; border-bottom: 1px solid color-mix(in srgb, var(--dn-ink) 16%, transparent); color: var(--dn-ink); break-inside: avoid; }
+.dn-head small { display: block; font-size: 12.5px; font-weight: 700; letter-spacing: .04em; }
+.dn-head h1 { font-size: 27px; line-height: 1.35; margin: 4px 0 7px; letter-spacing: -1.3px; font-weight: 800; padding-right: 26%; }
+.dn-by { font-size: 13px; }
+.dn-bear { position: absolute; width: 25%; max-width: 110px; right: 0; bottom: 17px; }
+.dn-sec { margin: 0 0 20px; }
+.dn-sec h2 { color: var(--dn-ink); font-size: 17px; font-weight: 800; margin: 26px 0 12px; break-after: avoid; display: flex; align-items: center; gap: 6px; }
+.dn-sec h2 small { font-size: 12px; font-weight: 600; background: var(--dn-bg); padding: 2px 9px; border-radius: 18px; }
+.dn-letter p { margin: 0 0 13px; white-space: pre-line; orphans: 2; widows: 2; }
+.dn-row { display: flex; gap: 8px; margin: 0 0 8px; break-inside: avoid; }
+.dn-single { width: min(100%, calc(72vh * var(--r))); margin-inline: auto; }
+.dn-single .dn-photo { flex: none; width: 100%; height: auto; }
+.dn-photo { display: block; flex: 1 1 0; min-width: 0; border-radius: 13px; overflow: hidden; background: var(--dn-bg); padding: 0; border: 0; cursor: zoom-in; }
+span.dn-photo { cursor: default; }
+.dn-photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.dn-log { margin: 0; background: var(--dn-bg); border-radius: 16px; padding: 5px 15px; }
+.dn-entry { display: flex; gap: 12px; font-size: 14px; padding: 9px 0; break-inside: avoid; }
+.dn-entry + .dn-entry { border-top: 1px solid rgba(0,0,0,.07); }
+.dn-entry dt { min-width: 75px; color: var(--dn-ink); }
+.dn-entry dd { margin: 0; font-weight: 700; }
+.dn-foot { border-top: 1px dashed color-mix(in srgb, var(--dn-ink) 22%, transparent); padding-top: 16px; font-size: 14px; break-inside: avoid; color: var(--dn-ink); }
+
+/* 라일락 편지: 명조 제목, 가운데 머리, 곰 없음, 각진 사진 */
+.dn[data-theme="lilac"] h1, .dn[data-theme="lilac"] h2 { font-family: Georgia, "Noto Serif KR", "Nanum Myeongjo", serif; font-weight: 700; }
+.dn[data-theme="lilac"] .dn-head { text-align: center; }
+.dn[data-theme="lilac"] .dn-head h1 { padding-right: 0; }
+.dn[data-theme="lilac"] .dn-bear { display: none; }
+.dn[data-theme="lilac"] .dn-photo { border-radius: 3px; }
+/* 살구 일기: 왼쪽 선과 점 (일기장 느낌), 곰 없음 */
+.dn[data-theme="apricot"] .dn-bear { display: none; }
+.dn[data-theme="apricot"] .dn-head h1 { padding-right: 0; }
+.dn[data-theme="apricot"] .dn-sec { border-left: 2px solid color-mix(in srgb, var(--dn-ink) 18%, transparent); padding-left: 16px; }
+.dn[data-theme="apricot"] .dn-sec h2::before { content: ""; width: 10px; height: 10px; background: var(--dn-ink); border: 4px solid var(--dn-bg); margin: 0 3px 0 -26px; border-radius: 50%; flex: none; box-sizing: content-box; }
+
+/* ---- 인쇄 · PDF ---- */
+@page { size: A4; margin: 16mm 18mm 18mm; @bottom-center { content: counter(page) " / " counter(pages); font: 9pt sans-serif; color: #888; } }
+@media print {
+  html, body { background: #fff !important; }
+  .no-print { display: none !important; }
+  .dn { box-shadow: none; border-radius: 0; padding: 0; background: #fff; print-color-adjust: exact; -webkit-print-color-adjust: exact; font-size: 11pt; }
+  .dn + .dn { break-before: page; }
+  .dn-head { padding-top: 0; break-after: avoid; }
+  .dn-bear { width: 24mm; }
+  .dn-sec { margin: 0 0 4mm; }
+  .dn-sec h2 { margin-top: 5mm; }
+  /* 한 장짜리 사진은 폭 125mm·높이 150mm 안 — 잘리지 않고, 남은 자리가 모자라면 통째로 다음 쪽으로 */
+  .dn-single { width: min(125mm, calc(150mm * var(--r))); }
+  .dn-pair { max-width: none; }
+  .dn-photo { cursor: default; }
+  .dn-log { background: none; padding: 0; }
+  .dn-entry { padding: 5px 0; }
+  .dn-letter p { margin-bottom: 3mm; }
+}

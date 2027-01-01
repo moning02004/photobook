@@ -8,6 +8,7 @@
 - 그 뒤 NAS 의 '키즈노트' 앨범에 넣기 (apps.kidsnote.nas).
 """
 import hashlib
+import json
 import logging
 import time as clock
 import uuid
@@ -149,7 +150,8 @@ def _rest(seconds: float, stop) -> bool:
 
 
 def _save_note(source: Source, e: Entry, note_id: int | None) -> Note:
-    values = {"date": e.date, "title": e.title, "content": e.content, "author": e.author, "modified": e.modified}
+    values = {"date": e.date, "title": e.title, "content": e.content, "author": e.author, "modified": e.modified,
+              "raw": json.dumps(e.raw, ensure_ascii=False, default=str)[:200_000]}
     if note_id:
         Note.objects.filter(id=note_id).update(**values)
         return Note(id=note_id, source=source, kind=e.kind, external_id=e.id, **values)

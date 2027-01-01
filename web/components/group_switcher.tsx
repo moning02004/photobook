@@ -43,7 +43,7 @@ export function GroupSwitcher() {
                         </li>
                     ))}
                 </ul>
-                <button onClick={() => { setOpen(false); router.push("/settings#groups"); }}
+                <button onClick={() => { setOpen(false); router.push("/settings/group#add"); }}
                         className="mt-3 w-full h-12 rounded-2xl border border-dashed border-line-strong text-ink2 text-[14px]
                                    font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer">
                     <LuPlus size={16}/>그룹 추가하기

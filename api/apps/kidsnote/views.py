@@ -182,22 +182,49 @@ class CollectionStopView(APIView):
         return Response(collection_json(c))
 
 
-# ---- 관리자 페이지: 알림장·앨범 글과 그 사진 -----------------------------------------
+# ---- 알림장: 글과 그 사진 (그룹 멤버 모두) ---------------------------------------------
+
+def note_items(rows) -> list[dict]:
+    """글 + 그 사진 + 생활 기록·공감·댓글 수 (있는 것만). 쿼리는 글 수와 상관없이 한 번 더"""
+    from apps.kidsnote.extra import extract
+    from apps.photos.models import Photo
+    from apps.photos.serializers import note_json, photo_json
+    photos: dict[int, list] = {}
+    for p in Photo.objects.filter(note_id__in=[n.id for n in rows]).exclude(key="").order_by("taken_at", "id"):
+        photos.setdefault(p.note_id, []).append(photo_json(p))
+    return [note_json(n) | {"source_id": n.source_id, "child": n.source.name, "photos": photos.get(n.id, [])}
+            | extract(n.raw) for n in rows]
+
+
+def _day_param(request, name):
+    v = request.query_params.get(name)
+    if not v:
+        return None
+    return date.fromisoformat(v)  # 잘못되면 ValueError
+
 
 class NoteListView(APIView):
-    """GET ?source=&kind=report|album&q=&before=<날짜>_<번호>&limit=  (최신순, 관리자만)
-    본문이 암호화돼 있어 검색(q)은 읽어서 거른다 (가족 규모라 충분)"""
+    """GET ?source=&kind=report|album&q=&from=&to=&ids=1,2&before=<날짜>_<번호>&limit=  (최신순, 그룹 멤버)
+    from·to·ids 는 PDF 로 여러 날 한꺼번에 뽑을 때 (limit 최대 100). 본문이 암호화돼 있어 검색(q)은 읽어서 거른다"""
     PAGE = 20
 
     def get(self, request, group_id):
-        owner(request.user, group_id)
+        membership(request.user, group_id)
         from apps.photos.models import Note, Photo
-        from apps.photos.serializers import note_json, photo_json
         qs = Note.objects.filter(source__group_id=group_id).select_related("source")
         if (sid := request.query_params.get("source")) and sid.isdigit():
             qs = qs.filter(source_id=int(sid))
         if (kind := request.query_params.get("kind")) in (Note.REPORT, Note.ALBUM):
             qs = qs.filter(kind=kind)
+        try:
+            if d := _day_param(request, "from"):
+                qs = qs.filter(date__gte=d)
+            if d := _day_param(request, "to"):
+                qs = qs.filter(date__lte=d)
+        except ValueError:
+            return Response({"from": ["날짜가 잘못됐어요."]}, status=400)
+        if ids := request.query_params.get("ids"):
+            qs = qs.filter(id__in=[int(x) for x in ids.split(",") if x.strip().isdigit()][:100])
         if (before := request.query_params.get("before")) and "_" in before:
             day, _, nid = before.partition("_")
             try:
@@ -206,24 +233,22 @@ class NoteListView(APIView):
             except ValueError:
                 return Response({"before": ["다음 쪽 값이 잘못됐어요."]}, status=400)
         try:
-            limit = max(1, min(50, int(request.query_params.get("limit") or self.PAGE)))
+            limit = max(1, min(100, int(request.query_params.get("limit") or self.PAGE)))
         except ValueError:
             limit = self.PAGE
         q = " ".join(str(request.query_params.get("q") or "").split()).lower()
+        order = ("date", "id") if request.query_params.get("order") == "asc" else ("-date", "-id")
         rows, more = [], False
-        for n in qs.order_by("-date", "-id").iterator(chunk_size=200):
+        for n in qs.order_by(*order).iterator(chunk_size=200):
             if q and q not in f"{n.title} {n.content} {n.author}".lower():
                 continue
             if len(rows) == limit:
                 more = True
                 break
             rows.append(n)
-        photos: dict[int, list] = {}
-        for p in Photo.objects.filter(note_id__in=[n.id for n in rows]).exclude(key="").order_by("taken_at", "id"):
-            photos.setdefault(p.note_id, []).append(photo_json(p))
-        items = [note_json(n) | {"source_id": n.source_id, "child": n.source.name, "photos": photos.get(n.id, [])}
-                 for n in rows]
-        data = {"items": items, "next": f"{rows[-1].date.isoformat()}_{rows[-1].id}" if more and rows else None}
+        data = {"items": note_items(rows),
+                "next": f"{rows[-1].date.isoformat()}_{rows[-1].id}" if more and rows and order[0] == "-date" else None,
+                "more": more}
         if not before:  # 첫 쪽에만: 모은 양
             from django.db.models import Count, Max, Min
             base = Note.objects.filter(source__group_id=group_id)
@@ -234,6 +259,21 @@ class NoteListView(APIView):
                              "first": agg["first"].isoformat() if agg["first"] else None,
                              "last": agg["last"].isoformat() if agg["last"] else None}
         return Response(data)
+
+
+class NoteDetailView(APIView):
+    """GET: 알림장 하나 + 앞뒤 글 번호 (날짜순, 같은 그룹)"""
+
+    def get(self, request, note_id):
+        from apps.photos.models import Note
+        n = Note.objects.select_related("source").filter(id=note_id).first()
+        if n is None:
+            raise Http404
+        membership(request.user, n.source.group_id)
+        same = Note.objects.filter(source__group_id=n.source.group_id)
+        newer = same.filter(Q(date__gt=n.date) | Q(date=n.date, id__gt=n.id)).order_by("date", "id").values_list("id", flat=True).first()
+        older = same.filter(Q(date__lt=n.date) | Q(date=n.date, id__lt=n.id)).order_by("-date", "-id").values_list("id", flat=True).first()
+        return Response(note_items([n])[0] | {"newer": newer, "older": older})
 
 
 # ---- 관리자 페이지: NAS 에 올리기 ------------------------------------------------------

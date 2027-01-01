@@ -24,7 +24,10 @@ class FakeKidsnote:
             Entry("report", 11, date(2026, 10, 3), "", "오늘 친구와 블록 놀이를 하며 많이 웃었어요.", "해님반 선생님", "a",
                   [Media(501, "https://img.kidsnote.com/a.jpg", "a.jpg"), Media(502, "https://img.kidsnote.com/b.jpg", "b.jpg")]),
             Entry("report", 12, date(2026, 10, 2), "", "낮잠을 푹 잤어요.", "해님반 선생님", "a",
-                  [Media(503, "https://img.kidsnote.com/c.jpg", "c.jpg")]),
+                  [Media(503, "https://img.kidsnote.com/c.jpg", "c.jpg")],
+                  raw={"id": 12, "class_name": "해님반", "num_comments": 1, "num_likes": 2,
+                       "mood": "good", "temperature": 36.5, "daily_life": {"meal_status": {"display": "정량"}, "sleep": "1시간 30분"},
+                       "poo_status": [{"text": "오전 9:10 / 보통"}], "weather_image": "https://x/y.png", "is_read": True}),
             Entry("report", 13, date(2026, 10, 1), "", "사진 없는 날", "해님반 선생님", "a", []),
         ]
         self.albums_data = [
@@ -330,7 +333,7 @@ class FlowTest(Base):
         self.assertIsNone(page2["next"])
         self.assertNotIn("stats", page2)
 
-    def test_admin_page_is_owner_only_and_not_n_plus_one(self):
+    def test_notes_are_for_members_and_not_n_plus_one(self):
         from django.db import connection
         from django.test.utils import CaptureQueriesContext
 
@@ -348,9 +351,10 @@ class FlowTest(Base):
         with CaptureQueriesContext(connection) as ctx:
             self.api.get(url)
         self.assertEqual(len(ctx), few)
-        Membership.objects.create(group=self.group, user=self.other)
         self.api.force_authenticate(self.other)
-        self.assertEqual(self.api.get(url).status_code, 403)
+        self.assertEqual(self.api.get(url).status_code, 404)  # 그룹 밖 (있는지도 알리지 않는다)
+        Membership.objects.create(group=self.group, user=self.other)
+        self.assertEqual(self.api.get(url).status_code, 200)  # 멤버는 읽을 수 있다
 
     def test_class_changed_reads_new_and_old_class(self):
         self.connect()
@@ -373,6 +377,29 @@ class FlowTest(Base):
         self.assertEqual(Note.objects.filter(source=src).count(), 6)  # 같은 글은 한 번만
         self.assertTrue(self.kn.downloads[-2].endswith(("f.jpg", "e.jpg")) and self.kn.downloads[-1].endswith(("f.jpg", "e.jpg")))
         self.assertEqual(len(self.kn.downloads), 6)  # 새로 받은 건 두 장뿐
+
+    def test_note_detail_keeps_raw_and_shows_only_present_records(self):
+        self.connect()
+        self.add_child()
+        n = Note.objects.get(external_id=12)
+        d = self.api.get(f"/api/notes/{n.id}").json()
+        self.assertEqual(d["records"], [{"label": "기분", "value": "좋음"}, {"label": "체온", "value": "36.5℃"},
+                                        {"label": "식사", "value": "정량"}, {"label": "수면", "value": "1시간 30분"},
+                                        {"label": "배변", "value": "오전 9:10 / 보통"}])
+        self.assertEqual((d["likes"], d["comments"], d["class_name"], len(d["photos"])), (2, 1, "해님반", 1))
+        self.assertEqual((d["newer"], d["older"]), (Note.objects.get(external_id=11).id, Note.objects.get(external_id=13).id))
+        plain = self.api.get(f"/api/notes/{Note.objects.get(external_id=13).id}").json()
+        self.assertEqual((plain["records"], plain["likes"], plain["photos"]), ([], None, []))  # 없으면 비운다
+        # 여러 날 한꺼번에 (PDF): 기간 · 오래된 순
+        url = f"/api/groups/{self.group.id}/notes?from=2026-10-01&to=2026-10-03&order=asc&limit=100"
+        self.assertEqual([x["date"] for x in self.api.get(url).json()["items"]], ["2026-10-01", "2026-10-02", "2026-10-03"])
+        # 전에 받은 글(원본 없음)은 다음 수집 때 글만 다시 저장된다 — 사진은 다시 안 받는다
+        Note.objects.update(raw="", modified="old")
+        before = len(self.kn.downloads)
+        self.api.post(f"/api/groups/{self.group.id}/kidsnote/collections", {"source_id": n.source_id}, format="json")
+        worker.run_once()
+        self.assertEqual(len(self.kn.downloads), before)
+        self.assertIn("36.5", Note.objects.get(external_id=12).raw)
 
     def test_nas_gets_taken_date_not_upload_date(self):
         import io

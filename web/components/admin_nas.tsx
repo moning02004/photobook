@@ -72,7 +72,7 @@ export function AdminNas({group}: {group: Group}) {
                 ) : null}
             </div>
             {!data.nas_connected ? (
-                <p className="mt-2 text-[13px] text-ink3">NAS 가 연결돼 있지 않아요. <Link href="/settings" className="text-accent font-semibold">설정에서 연결</Link></p>
+                <p className="mt-2 text-[13px] text-ink3">NAS 가 연결돼 있지 않아요. <Link href="/settings/nas" className="text-accent font-semibold">NAS 연결하기</Link></p>
             ) : (
                 <>
                     <div className="mt-3 flex gap-2">

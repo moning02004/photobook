@@ -61,7 +61,7 @@ export function deepLinkPath(url: string, scheme = 'photobook'): string | null {
 }
 
 /** 하단 메뉴가 보이는 탭 첫 화면 (web/components/bottom_bar.tsx) — 여기서 뒤로는 웹 뒤로가 아니라 '한 번 더 누르면 앱이 닫혀요' (투게더와 같음) */
-export const TAB_ROOTS = ['/home', '/photos', '/books', '/settings'];
+export const TAB_ROOTS = ['/home', '/photos', '/notes', '/books', '/settings'];
 export const START_PATH = '/home'; // 로그인 안 했으면 웹이 /login 으로 보낸다 (소개 화면은 건너뜀)
 
 export function isTabRoot(url: string, base: string): boolean {

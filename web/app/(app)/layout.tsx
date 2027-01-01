@@ -19,13 +19,13 @@ export default function AppLayout({children}: {children: ReactNode}) {
     }, [authed, group, router]);
 
     if (!authed || !group) return <main className="mood flex-1 flex"><Loading/></main>;
-    // 보정 화면은 화면 전체를 쓴다
-    const hideBar = pathname.endsWith("/edit");
+    // 보정 화면·PDF 미리 보기는 화면 전체를 쓴다
+    const hideBar = pathname.endsWith("/edit") || pathname.endsWith("/print");
     return (
         <main className={`relative flex-1 ${hideBar ? "" : BOTTOMBAR_SPACE}`}>
             {/* 배경은 화면에 고정 (스크롤해도 위 머리줄 뒤 색이 본문 배경과 같게) */}
-            <div aria-hidden className="mood fixed inset-0 -z-10"/>
-            <div className="w-full max-w-[560px] mx-auto">{children}</div>
+            <div aria-hidden className="no-print mood fixed inset-0 -z-10"/>
+            <div className="w-full max-w-[560px] mx-auto print:max-w-none">{children}</div>
             {hideBar ? null : <BottomBar/>}
         </main>
     );
