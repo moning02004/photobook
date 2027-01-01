@@ -221,7 +221,7 @@ class FlowTest(Base):
         self.assertEqual(nas.albums, {"키즈노트": 77})
         self.assertTrue(all(p.nas_in_album and p.nas_item_id for p in album_photos))
         self.assertEqual(KidsnoteAccount.objects.get().nas_album_id, 77)
-        self.assertEqual(self.delays[0], 300)  # 올리고 5분 뒤에 앨범에 넣는다
+        self.assertEqual(self.delays[0], 10)  # 올리고 10초 뒤에 앨범에 넣는다
         # 다음 확인에 다시 넣지 않는다
         before = list(nas.added)
         with mock.patch.object(NasConnection, "client", return_value=nas):
@@ -236,7 +236,9 @@ class FlowTest(Base):
         with mock.patch.object(NasConnection, "client", return_value=nas):
             self.connect()
             src = self.add_child()
-        self.assertEqual(self.delays, [300] * 6)  # 5분마다 여섯 번 다시 보고 멈춘다
+        # 10초마다 서른 번(약 5분) 다시 보고 멈춘다 (테스트는 예약을 바로 돌려 글마다 한 줄씩 생긴다)
+        self.assertEqual(set(self.delays), {10})
+        self.assertEqual(len(self.delays) % 30, 0)
         self.assertFalse(nas.albums)
         del nas.folder_id  # 이제 색인됨
         with mock.patch.object(NasConnection, "client", return_value=nas), mock.patch("apps.photos.sync.due_sources",
@@ -244,6 +246,16 @@ class FlowTest(Base):
             call_command("tick", stdout=open("/dev/null", "w"))
         self.assertEqual(nas.albums, {"키즈노트": 77})
         self.assertFalse(Photo.objects.filter(source=src, nas_in_album=False).exclude(nas_file="").exists())
+
+    def test_one_link_schedule_per_source(self):
+        from apps.kidsnote import nas as kn_nas
+        calls = []
+        with mock.patch("apps.photos.jobs.later", side_effect=lambda *a: calls.append(a)):
+            kn_nas.schedule_link(5)
+            kn_nas.schedule_link(5)  # 걸려 있으면 또 걸지 않는다
+            kn_nas.schedule_link(6)
+        self.assertEqual([c[2] for c in calls], [5, 6])
+        kn_nas._scheduled.clear()
 
     def test_existing_nas_album_is_reused_and_all_photos(self):
         NasConnection.objects.create(group=self.group, base_url="https://nas", account="a", password="p")

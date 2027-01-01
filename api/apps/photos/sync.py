@@ -133,11 +133,17 @@ def _sync_kidsnote(source: Source) -> int:
     from apps.kidsnote.client import KidsnoteError
     from apps.kidsnote.models import KidsnoteAccount
     now = timezone.now()
+    nas_warning = [""]
+
+    def to_nas():  # 알림장 하나를 받을 때마다 바로 NAS 에 (앨범에 넣기는 10초 뒤)
+        account = KidsnoteAccount.objects.filter(group_id=source.group_id).first()
+        if account:
+            nas_warning[0] = kidsnote_nas.save(account, source) or nas_warning[0]
     try:
-        added, warning = kidsnote_sync.run(source)
-        account = KidsnoteAccount.objects.get(group_id=source.group_id)
-        KidsnoteAccount.objects.filter(id=account.id).update(last_ok_at=now, last_error="")
-        warning = warning or kidsnote_nas.save(account, source)
+        added, warning = kidsnote_sync.run(source, after_entry=to_nas)
+        KidsnoteAccount.objects.filter(group_id=source.group_id).update(last_ok_at=now, last_error="")
+        to_nas()  # 남은 것 (예: 전에 실패한 것)
+        warning = warning or nas_warning[0]
     except KidsnoteError as e:
         KidsnoteAccount.objects.filter(group_id=source.group_id).update(last_error=str(e)[:300])
         Source.objects.filter(id=source.id).update(sync_status="failed", sync_error=str(e)[:300], synced_at=now)

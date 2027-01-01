@@ -38,8 +38,9 @@ def media_key(url: str, media_id: int) -> int:
     return int(hashlib.sha1(path.encode()).hexdigest()[:15], 16)
 
 
-def run(source: Source) -> tuple[int, str]:
-    """(새로 받은 사진 수, 사용자에게 보일 경고 — 없으면 빈 문자열). 계정·연결 문제는 KidsnoteError"""
+def run(source: Source, after_entry=None) -> tuple[int, str]:
+    """(새로 받은 사진 수, 사용자에게 보일 경고 — 없으면 빈 문자열). 계정·연결 문제는 KidsnoteError.
+    after_entry(): 사진을 받은 글 하나가 끝날 때마다 (NAS 에 바로 올리기)"""
     account = kidsnote_of(source.group_id)
     if account is None:
         raise KidsnoteError("키즈노트 연결이 없어요. 설정에서 다시 연결해 주세요.")
@@ -79,6 +80,8 @@ def run(source: Source) -> tuple[int, str]:
                 except (KidsnoteError, images.BadImage) as err:
                     log.warning("키즈노트 사진 %s 실패: %s", key, err)
                     failures.append(str(err) if isinstance(err, KidsnoteError) else "사진 파일을 읽지 못했어요.")
+            if missing and after_entry:
+                after_entry()
             # 이미 있던 사진이 다른 글에 붙어 있었으면 (같은 사진을 앨범·알림장에 같이 올리는 일) 처음 글 그대로 둔다
     warning = ""
     if failures:

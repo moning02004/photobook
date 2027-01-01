@@ -6,6 +6,7 @@
 서버가 그사이 다시 켜져 예약이 사라져도 tick(15분마다)이 남은 것을 넣는다.
 """
 import logging
+import threading
 from pathlib import Path
 
 from apps.files import storage
@@ -17,8 +18,8 @@ from apps.synology.models import nas_of
 log = logging.getLogger(__name__)
 ROOT = "/home/Photos"   # File Station 경로 — Synology Photos 개인 공간의 맨 위
 UPLOAD_BATCH = 300      # 한 번 확인에 올리는 수 (나머지는 다음에)
-LINK_AFTER = 300        # 올리고 앨범에 넣기까지 기다리는 초
-LINK_TRIES = 6          # 예약해서 다시 보는 횟수 (그 뒤는 tick 이)
+LINK_AFTER = 10         # 올리고 앨범에 넣기까지 기다리는 초
+LINK_TRIES = 30         # 색인 전이면 LINK_AFTER 마다 다시 보는 횟수 (약 5분, 그 뒤는 tick 이)
 
 
 def _safe(text: str) -> str:
@@ -56,9 +57,23 @@ def pending(source: Source) -> bool:
     return Photo.objects.filter(source=source, nas_in_album=False).exclude(nas_file="").exists()
 
 
+_scheduled: set[int] = set()   # 예약이 걸려 있는 모음 (알림장마다 올려도 예약은 하나만)
+_scheduled_lock = threading.Lock()
+
+
 def schedule_link(source_id: int, tries: int = LINK_TRIES) -> None:
     from apps.photos import jobs
-    jobs.later(LINK_AFTER, link_source, source_id, tries)
+    with _scheduled_lock:
+        if source_id in _scheduled:
+            return
+        _scheduled.add(source_id)
+    jobs.later(LINK_AFTER, _scheduled_link, source_id, tries)
+
+
+def _scheduled_link(source_id: int, tries: int) -> None:
+    with _scheduled_lock:
+        _scheduled.discard(source_id)
+    link_source(source_id, tries)
 
 
 def link_source(source_id: int, tries: int = 0) -> None:
