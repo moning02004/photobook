@@ -90,9 +90,20 @@ class ParseTest(TestCase):
             self.assertEqual(c.login(), "abc")
         self.assertEqual(saved, ["abc"])
 
-    def test_download_only_from_kidsnote_hosts(self):
-        with self.assertRaises(KidsnoteError):
-            Client("u", "p", pause=0).download("https://evil.example.com/a.jpg")
+    def test_download_refuses_inside_addresses_only(self):
+        c = Client("u", "p", pause=0)
+        for url in ("http://127.0.0.1/a.jpg", "http://localhost/a.jpg", "http://192.168.0.2/a.jpg", "file:///etc/passwd"):
+            with self.assertRaises(KidsnoteError):
+                c.download(url)
+        ok = mock.Mock(status_code=200, content=b"jpg")
+        public = [(2, 1, 6, "", ("13.124.1.1", 443))]
+        with mock.patch("apps.kidsnote.client.socket.getaddrinfo", return_value=public), \
+                mock.patch.object(c, "_request", return_value=ok):
+            self.assertEqual(c.download("https://kidsnote-photos.example-cdn.com/x.jpg"), b"jpg")  # 키즈노트가 준 다른 저장소
+        moved = mock.Mock(status_code=302, headers={"Location": "http://10.0.0.5/secret"})
+        with mock.patch("apps.kidsnote.client.socket.getaddrinfo", return_value=public), \
+                mock.patch.object(c, "_request", return_value=moved), self.assertRaises(KidsnoteError):
+            c.download("https://kidsnote-photos.example-cdn.com/x.jpg")  # 넘겨준 곳이 안쪽이면 거절
 
 
 class FakeNas:

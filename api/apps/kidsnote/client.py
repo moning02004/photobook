@@ -9,8 +9,9 @@
 내 아이 기록을 내 계정으로 천천히 가져오는 용도: 목록 요청 사이 KIDSNOTE_PAUSE_SECONDS, 429 면 기다렸다가 다시.
 응답 모양은 버전마다 조금씩 달라 여러 이름을 차례로 본다.
 """
+import ipaddress
 import logging
-import re
+import socket
 import threading
 import time
 from dataclasses import dataclass, field
@@ -118,6 +119,26 @@ def parse_entry(kind: str, d: dict) -> Entry | None:
     return Entry(kind=kind, id=eid, date=day, title=str(_first(d, "title", default=""))[:200], content=str(text),
                  author=str(author)[:80], modified=f"{d.get('modified', '')}|{d.get('num_comments', '')}",
                  images=_media_list(d))
+
+
+def _public_url(url: str) -> bool:
+    """http(s) 이고 바깥 주소인지 (이름이면 DNS 로 풀어 사설·루프백·링크로컬이 하나라도 있으면 거절)"""
+    p = urlparse(url)
+    host = p.hostname or ""
+    if p.scheme not in ("http", "https") or not host or host == "localhost" or host.endswith((".local", ".internal")):
+        return False
+    try:
+        addrs = [ipaddress.ip_address(host)]  # 주소에 IP 가 바로 적혀 있으면 그대로
+    except ValueError:
+        try:
+            infos = socket.getaddrinfo(host, p.port or (443 if p.scheme == "https" else 80), proto=socket.IPPROTO_TCP)
+        except OSError:
+            return False
+        addrs = [ipaddress.ip_address(i[4][0]) for i in infos]
+    for ip in addrs:
+        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast or ip.is_unspecified:
+            return False
+    return True
 
 
 class Client:
@@ -270,12 +291,19 @@ class Client:
         return self._pages(f"/api/v1_3/children/{child.id}/albums/", "album", child.enrollment, max_pages)
 
     def download(self, url: str) -> bytes:
-        """첨부 사진 원본 (키즈노트가 준 주소 — 보통 CDN)"""
-        host = urlparse(url).hostname or ""
-        if not (host == "kidsnote.com" or host.endswith(".kidsnote.com") or re.search(r"(^|\.)(cloudfront\.net|amazonaws\.com)$", host)):
-            raise KidsnoteError("키즈노트 사진 주소가 아니에요.")
+        """첨부 사진 원본 (키즈노트가 준 주소 — 키즈노트가 쓰는 저장소·CDN 이라 호스트는 정하지 않는다).
+        서버 안쪽(사설·루프백 주소)으로는 가지 않는다. 로그인 쿠키는 www.kidsnote.com 에만 붙는다."""
+        if not _public_url(url):
+            log.warning("키즈노트 사진 주소를 받지 않음: %s", urlparse(url).hostname)
+            raise KidsnoteError(f"사진 주소를 받지 않았어요 ({urlparse(url).hostname}).")
         # 한 글의 사진은 잇달아 받는다 (글과 글 사이는 sync 가 KIDSNOTE_ENTRY_PAUSE_SECONDS 쉰다)
-        r = self._request("GET", url, pause=min(self.pause, 1.0), headers={"Accept": "image/*"})
+        for _ in range(4):  # 저장소가 다른 주소로 넘기면 그 주소도 바깥인지 보고 따라간다
+            r = self._request("GET", url, pause=min(self.pause, 1.0), headers={"Accept": "image/*"}, allow_redirects=False)
+            if r.status_code not in (301, 302, 303, 307, 308) or not r.headers.get("Location"):
+                break
+            url = requests.compat.urljoin(url, r.headers["Location"])
+            if not _public_url(url):
+                raise KidsnoteError(f"사진 주소를 받지 않았어요 ({urlparse(url).hostname}).")
         if r.status_code >= 400:
             raise KidsnoteError(f"사진을 받지 못했어요 (HTTP {r.status_code}).", r.status_code)
         return r.content
