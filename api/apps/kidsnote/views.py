@@ -1,5 +1,4 @@
 """키즈노트 연결 (관리자만 넣고 고친다). 아이디·비밀번호는 돌려주지 않는다."""
-from django.db import transaction
 from django.utils import timezone
 from rest_framework.response import Response
 from rest_framework.throttling import ScopedRateThrottle
@@ -8,7 +7,6 @@ from rest_framework.views import APIView
 from apps.groups.access import membership, owner
 from apps.kidsnote.client import Client, KidsnoteError
 from apps.kidsnote.models import KidsnoteAccount, kidsnote_of
-from apps.photos import jobs
 from apps.photos.models import Source
 from apps.photos.serializers import source_json
 
@@ -114,7 +112,5 @@ class KidsnoteChildrenView(APIView):
         src = Source(group=m.group, kind=Source.KIDSNOTE, name=child.name[:80], child_id=child.id,
                      enrollment_id=child.enrollment, created_by=request.user,
                      weekly_best=bool(request.data.get("weekly_best", False)))
-        with transaction.atomic():
-            src.save()
-            jobs.submit(jobs.sync_source, src.id)
+        src.save()  # synced_at 이 비어 있어 전용 일꾼이 1분 안에 가져오기 시작한다
         return Response(source_json(src, 0), status=201)

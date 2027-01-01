@@ -211,6 +211,10 @@ SYNC_INTERVAL_MINUTES = int(os.environ.get("SYNC_INTERVAL_MINUTES", "60"))
 # 키즈노트: 비공식 주소라 천천히 — 새 글 확인 간격(분)·요청 사이 간격(초)·한 쪽 크기
 KIDSNOTE_INTERVAL_MINUTES = int(os.environ.get("KIDSNOTE_INTERVAL_MINUTES", "360"))
 KIDSNOTE_PAUSE_SECONDS = float(os.environ.get("KIDSNOTE_PAUSE_SECONDS", "5"))
+# 글 하나의 사진을 받고 다음 글 사진까지 쉬는 초 (한 글의 사진은 한 번에)
+KIDSNOTE_ENTRY_PAUSE_SECONDS = float(os.environ.get("KIDSNOTE_ENTRY_PAUSE_SECONDS", "60"))
+# API 서버 안의 키즈노트 전용 일꾼 (여러 개 띄워도 한 아이는 하나만 맡는다). 끄려면 0
+KIDSNOTE_WORKER = os.environ.get("KIDSNOTE_WORKER", "1") == "1"
 KIDSNOTE_TIMEOUT_SECONDS = float(os.environ.get("KIDSNOTE_TIMEOUT_SECONDS", "30"))
 KIDSNOTE_PAGE_SIZE = int(os.environ.get("KIDSNOTE_PAGE_SIZE", "50"))
 

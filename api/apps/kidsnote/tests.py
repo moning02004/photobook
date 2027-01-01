@@ -4,6 +4,7 @@ from unittest import mock
 from django.test import TestCase, override_settings
 
 from apps.kidsnote import client as kn
+from apps.kidsnote import worker
 from apps.kidsnote.client import Child, Client, Entry, KidsnoteError, Media, parse_entry
 from apps.kidsnote.models import KidsnoteAccount
 from apps.photos import sync
@@ -122,6 +123,7 @@ class FakeNas:
         self.added += ids
 
 
+@override_settings(KIDSNOTE_ENTRY_PAUSE_SECONDS=0)
 class FlowTest(Base):
     def setUp(self):
         super().setUp()
@@ -147,6 +149,7 @@ class FlowTest(Base):
     def add_child(self):
         r = self.api.post(f"/api/groups/{self.group.id}/kidsnote/children", {"child_id": 7}, format="json")
         self.assertEqual(r.status_code, 201, r.content)
+        self.assertEqual(worker.run_once(), Photo.objects.filter(source_id=r.json()["id"]).count())  # 전용 일꾼이 가져온다
         return Source.objects.get(id=r.json()["id"])
 
     def test_connect_add_child_and_import(self):
@@ -169,7 +172,29 @@ class FlowTest(Base):
         self.kn.reports_data[1].content, self.kn.reports_data[1].modified = "낮잠을 두 시간 잤어요.", "b"
         sync.sync(src.id)
         self.assertEqual(len(self.kn.downloads), 4)
+        self.assertEqual(worker.run_once(), 0)  # 방금 했으니 6시간 뒤에
         self.assertEqual(Note.objects.get(source=src, external_id=12).content, "낮잠을 두 시간 잤어요.")
+
+    def test_waits_between_reports_not_between_photos(self):
+        self.connect()
+        slept = []
+        with override_settings(KIDSNOTE_ENTRY_PAUSE_SECONDS=60), mock.patch("apps.kidsnote.sync.clock.sleep", side_effect=slept.append):
+            self.add_child()
+        # 사진 있는 글 3편(알림장 2 + 앨범 1) → 사이 2번만 쉰다, 한 글 안의 사진끼리는 안 쉰다
+        self.assertEqual(len(slept), 2)
+        self.assertTrue(all(55 < s <= 60 for s in slept))
+
+    def test_tick_and_books_do_not_run_kidsnote(self):
+        from django.core.management import call_command
+        self.connect()
+        r = self.api.post(f"/api/groups/{self.group.id}/kidsnote/children", {"child_id": 7}, format="json")
+        call_command("tick", stdout=open("/dev/null", "w"))
+        self.assertEqual(self.kn.downloads, [])  # tick 은 키즈노트를 건드리지 않는다
+        self.api.post(f"/api/groups/{self.group.id}/books", {"prompt": "베스트"}, format="json")
+        self.assertEqual(self.kn.downloads, [])  # 포토북도 기다리지 않는다
+        self.api.post(f"/api/sources/{r.json()['id']}/sync")
+        self.assertEqual(self.kn.downloads, [])
+        self.assertEqual(list(worker.due().values_list("id", flat=True)), [r.json()["id"]])
 
     def test_not_admin_cannot_connect(self):
         from apps.groups.models import Membership

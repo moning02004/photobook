@@ -238,6 +238,9 @@ class SourceSyncView(APIView):
         s = Source.objects.filter(id=source_id, group__memberships__user=request.user).first()
         if s is None:
             raise Http404
+        if s.kind == Source.KIDSNOTE:  # 전용 일꾼이 1분 안에 (천천히 가져오므로 여기서 돌리지 않는다)
+            Source.objects.filter(id=s.id).exclude(sync_status="running").update(synced_at=None)
+            return Response(status=202)
         with transaction.atomic():
             jobs.submit(jobs.sync_source, s.id)
         return Response(status=202)

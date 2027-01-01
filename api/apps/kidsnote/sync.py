@@ -1,5 +1,7 @@
 """키즈노트 아이 한 명(사진 모음 하나) 가져오기: 알림장·앨범 글은 Note 로, 첨부 사진은 원본째 버킷에 두고 Photo 로.
 
+- 막히지 않게 천천히: 한 글의 사진(보통 10장 안쪽)은 한 번에 받고, 다음 글 사진까지 KIDSNOTE_ENTRY_PAUSE_SECONDS 쉰다.
+  그래서 처음 가져오기는 몇 시간 걸릴 수 있다 — 전용 일꾼(apps.kidsnote.worker)이 맡고, 받은 사진은 바로 보인다.
 - 처음엔 끝까지, 다음부터는 최신순으로 보다가 바뀌지 않은 글이 STOP_AFTER 개 이어지면 멈춘다.
 - 글이 고쳐졌으면(수정 시각·댓글 수) 본문을 바꾸고 새로 붙은 사진만 받는다.
 - 동영상은 받지 않는다 (포토북은 사진만).
@@ -7,13 +9,16 @@
 """
 import hashlib
 import logging
+import time as clock
 import uuid
 from collections import Counter
 from datetime import datetime, time
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from django.conf import settings
 from django.db import transaction
+from django.utils import timezone
 
 from apps.files import images, storage
 from apps.kidsnote.client import Child, Entry, KidsnoteError
@@ -45,6 +50,7 @@ def run(source: Source) -> tuple[int, str]:
     have = set(Photo.objects.filter(source=source, external_id__isnull=False).values_list("external_id", flat=True))
     first_run = not known
     added, failures = 0, []
+    last_batch = 0.0  # 마지막으로 사진을 받은 때 (monotonic)
     for entries in (client.reports(child), client.albums(child)):
         same_streak = 0
         for e in entries:
@@ -56,7 +62,14 @@ def run(source: Source) -> tuple[int, str]:
                     break
                 continue
             same_streak = 0
+            # 맡고 있다는 표시 (오래 걸려도 다른 일꾼이 같은 아이를 또 가져오지 않게)
+            Source.objects.filter(id=source.id).update(sync_started_at=timezone.now())
             note = _save_note(source, e, old[0] if old else None)
+            if missing:
+                gap = settings.KIDSNOTE_ENTRY_PAUSE_SECONDS - (clock.monotonic() - last_batch)
+                if last_batch and gap > 0:
+                    clock.sleep(gap)
+                last_batch = clock.monotonic()
             for m in missing:
                 key = media_key(m.url, m.id)
                 try:

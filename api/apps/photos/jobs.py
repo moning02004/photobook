@@ -124,8 +124,9 @@ def run_book(book_id: int) -> None:
                 book.criteria["period"] = period
             Book.objects.filter(id=book_id).update(criteria=book.criteria, title=book.criteria["title"])
         progress("새 사진 확인 중")
-        for sid in source_ids or Source.objects.filter(group_id=book.group_id).exclude(kind=Source.UPLOAD) \
-                .values_list("id", flat=True):
+        # 키즈노트는 전용 일꾼이 천천히 가져오므로 기다리지 않고 지금까지 가져온 것으로
+        for sid in Source.objects.filter(group_id=book.group_id, **({"id__in": source_ids} if source_ids else {})) \
+                .exclude(kind__in=[Source.UPLOAD, Source.KIDSNOTE]).values_list("id", flat=True):
             sync.sync(sid)
         limit = curate.pool_size(int(book.criteria.get("count") or curate.DEFAULT_COUNT)) if ai.enabled() else None
         pool = curate.candidates(book.group_id, book.criteria, source_ids, limit)

@@ -167,7 +167,6 @@ def due_sources():
     """확인할 때가 된 출처 (SYNC_INTERVAL_MINUTES 마다)"""
     now = timezone.now()
     cutoff = now - timedelta(minutes=settings.SYNC_INTERVAL_MINUTES or 60)
-    slow = now - timedelta(minutes=settings.KIDSNOTE_INTERVAL_MINUTES or 360)  # 비공식 주소라 드물게
-    return Source.objects.exclude(kind=Source.UPLOAD).filter(
-        Q(synced_at__isnull=True) | (~Q(kind=Source.KIDSNOTE) & Q(synced_at__lt=cutoff))
-        | Q(kind=Source.KIDSNOTE, synced_at__lt=slow))
+    # 키즈노트는 tick 에서 하지 않는다 — 알림장 사이를 쉬어 오래 걸려서 전용 일꾼(apps.kidsnote.worker)이 맡는다
+    return Source.objects.exclude(kind__in=[Source.UPLOAD, Source.KIDSNOTE]).filter(
+        Q(synced_at__isnull=True) | Q(synced_at__lt=cutoff))

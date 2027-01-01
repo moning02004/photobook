@@ -6,7 +6,7 @@
   알림장     GET  /api/v1_2/children/<아이>/reports/?page_size=&tz=Asia/Seoul   (results · next)
   앨범       GET  /api/v1_3/children/<아이>/albums/?page_size=&tz=Asia/Seoul
 
-내 아이 기록을 내 계정으로 천천히 가져오는 용도: 요청 사이에 간격을 두고, 429 면 기다렸다가 다시.
+내 아이 기록을 내 계정으로 천천히 가져오는 용도: 목록 요청 사이 KIDSNOTE_PAUSE_SECONDS, 429 면 기다렸다가 다시.
 응답 모양은 버전마다 조금씩 달라 여러 이름을 차례로 본다.
 """
 import logging
@@ -140,17 +140,17 @@ class Client:
 
     # ---- 기본 -----------------------------------------------------------------
 
-    def _wait(self):
+    def _wait(self, pause: float | None = None):
         with self._lock:
-            gap = self.pause - (time.monotonic() - self._last)
+            gap = (self.pause if pause is None else pause) - (time.monotonic() - self._last)
             if gap > 0:
                 time.sleep(gap)
             self._last = time.monotonic()
 
-    def _request(self, method: str, url: str, **kw) -> requests.Response:
+    def _request(self, method: str, url: str, pause: float | None = None, **kw) -> requests.Response:
         timeout = settings.KIDSNOTE_TIMEOUT_SECONDS
         for attempt in range(4):
-            self._wait()
+            self._wait(pause)
             try:
                 r = self.http.request(method, url, timeout=timeout, **kw)
             except requests.RequestException as e:
@@ -274,7 +274,8 @@ class Client:
         host = urlparse(url).hostname or ""
         if not (host == "kidsnote.com" or host.endswith(".kidsnote.com") or re.search(r"(^|\.)(cloudfront\.net|amazonaws\.com)$", host)):
             raise KidsnoteError("키즈노트 사진 주소가 아니에요.")
-        r = self._request("GET", url, headers={"Accept": "image/*"})
+        # 한 글의 사진은 잇달아 받는다 (글과 글 사이는 sync 가 KIDSNOTE_ENTRY_PAUSE_SECONDS 쉰다)
+        r = self._request("GET", url, pause=min(self.pause, 1.0), headers={"Accept": "image/*"})
         if r.status_code >= 400:
             raise KidsnoteError(f"사진을 받지 못했어요 (HTTP {r.status_code}).", r.status_code)
         return r.content
