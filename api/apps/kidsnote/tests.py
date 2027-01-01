@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import UTC, date, datetime
 from unittest import mock
 
 from django.test import TestCase, override_settings
@@ -112,8 +112,10 @@ class FakeNas:
     def __init__(self, album_exists=False):
         self.files, self.albums, self.added = [], ({"키즈노트": 55} if album_exists else {}), []
 
-    def upload(self, folder, name, data, content_type="application/octet-stream"):
+    def upload(self, folder, name, data, content_type="application/octet-stream", mtime=None):
         self.files.append((folder, name))
+        self.dates = getattr(self, "dates", []) + [mtime]
+        self.blobs = getattr(self, "blobs", []) + [data]
 
     def folder_id(self, path):
         return 9 if self.files else None
@@ -338,6 +340,24 @@ class FlowTest(Base):
         self.api.force_authenticate(self.other)
         self.assertEqual(self.api.get(url).status_code, 403)
 
+    def test_nas_gets_taken_date_not_upload_date(self):
+        import io
+
+        from PIL import Image
+
+        from apps.kidsnote.nas import with_date
+        taken = datetime(2026, 11, 1, 12, 0, tzinfo=UTC)
+        buf = io.BytesIO()
+        Image.new("RGB", (8, 8), "red").save(buf, "JPEG")
+        plain = buf.getvalue()
+        dated = with_date(plain, taken)
+        img = Image.open(io.BytesIO(dated))
+        img.load()  # 그림은 그대로 읽힌다
+        self.assertEqual(img.getexif().get_ifd(0x8769)[0x9003], "2026:11:01 21:00:00")  # 한국 시각
+        self.assertEqual(with_date(dated, datetime(2020, 1, 1, tzinfo=UTC)), dated)  # 있으면 그대로
+        self.assertEqual(with_date(b"RIFF....WEBP", taken), b"RIFF....WEBP")
+        self.assertEqual(dated[len(dated) - len(plain) + 2:], plain[2:])  # 다시 압축하지 않음
+
     def test_not_admin_cannot_connect(self):
         from apps.groups.models import Membership
         Membership.objects.create(group=self.group, user=self.other)
@@ -360,6 +380,8 @@ class FlowTest(Base):
         album_photos = Photo.objects.filter(source=src, note__kind=Note.ALBUM)
         self.assertEqual(len(nas.files), album_photos.count())  # 앨범 사진만 (기본)
         self.assertTrue(all(f == "/home/Photos/키즈노트/민준" for f, _ in nas.files))
+        taken = list(album_photos.order_by("taken_at").values_list("taken_at", flat=True))
+        self.assertEqual(sorted(nas.dates), taken)  # 파일 날짜 = 찍은 날 (올린 날 아님)
         self.assertEqual(nas.albums, {"키즈노트": 77})
         self.assertTrue(all(p.nas_in_album and p.nas_item_id for p in album_photos))
         self.assertEqual(KidsnoteAccount.objects.get().nas_album_id, 77)

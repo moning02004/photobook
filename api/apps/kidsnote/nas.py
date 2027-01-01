@@ -7,7 +7,11 @@
 """
 import logging
 import threading
+from datetime import datetime
 from pathlib import Path
+
+from django.utils import timezone
+from PIL import Image
 
 from apps.files import storage
 from apps.kidsnote.models import KidsnoteAccount
@@ -43,7 +47,8 @@ def save(account: KidsnoteAccount, source: Source) -> str:
         for p in todo.select_related("note").order_by("taken_at")[:UPLOAD_BATCH]:
             ext = Path(p.original_key).suffix or ".jpg"
             name = f"{p.note.date:%Y-%m-%d}_{p.note.kind}_{p.id}{ext}"
-            client.upload(folder, name, storage.get_bytes(p.original_key))
+            data = storage.get_bytes(p.original_key)
+            client.upload(folder, name, with_date(data, p.taken_at), mtime=p.taken_at)
             Photo.objects.filter(id=p.id).update(nas_file=f"{folder}/{name}")
     except SynologyError as e:
         log.warning("키즈노트 → NAS 실패: %s", e)
@@ -51,6 +56,35 @@ def save(account: KidsnoteAccount, source: Source) -> str:
     if pending(source):
         schedule_link(source.id)
     return ""
+
+
+def with_date(data: bytes, taken: datetime | None) -> bytes:
+    """키즈노트 사진은 찍은 날짜(EXIF)가 빠져 있는 일이 많다. 그러면 Synology Photos 가 올린 날로 보여 주니
+    JPEG 에 EXIF 가 없을 때만 찍은 날짜를 넣는다 (다시 압축하지 않고 머리에 끼우기만). 이미 있거나 JPEG 가 아니면 그대로"""
+    if not taken or data[:2] != b"\xff\xd8" or _has_exif(data):
+        return data
+    exif = Image.Exif()
+    stamp = timezone.localtime(taken).strftime("%Y:%m:%d %H:%M:%S")
+    exif[0x0132] = stamp                                   # DateTime
+    exif.get_ifd(0x8769).update({0x9003: stamp, 0x9004: stamp})  # DateTimeOriginal, DateTimeDigitized
+    body = exif.tobytes()
+    if not body.startswith(b"Exif\x00\x00"):
+        body = b"Exif\x00\x00" + body
+    if len(body) + 2 > 0xFFFF:
+        return data
+    return data[:2] + b"\xff\xe1" + (len(body) + 2).to_bytes(2, "big") + body + data[2:]
+
+
+def _has_exif(data: bytes) -> bool:
+    i = 2
+    while i + 4 <= len(data) and data[i] == 0xFF:
+        marker, size = data[i + 1], int.from_bytes(data[i + 2:i + 4], "big")
+        if marker == 0xE1 and data[i + 4:i + 10] == b"Exif\x00\x00":
+            return True
+        if marker in (0xDA, 0xD9):  # 그림 시작: 머리 끝
+            return False
+        i += 2 + size
+    return False
 
 
 def pending(source: Source) -> bool:

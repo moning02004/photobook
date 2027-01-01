@@ -379,14 +379,19 @@ class Client:
                   name=json.dumps([name]), force_parent="true")
         return f"{parent.rstrip('/')}/{name}"
 
-    def upload(self, folder: str, filename: str, data, content_type: str = "application/octet-stream") -> None:
+    def upload(self, folder: str, filename: str, data, content_type: str = "application/octet-stream",
+               mtime: datetime | None = None) -> None:
+        """mtime: 파일 날짜 (찍은 날짜가 파일에 없으면 Synology Photos 는 이 날짜로 보여 준다. 주지 않으면 올린 때)"""
         url, v = self._version("SYNO.FileStation.Upload")
         if not self.sid:
             self.login()
         # File Station 업로드는 _sid 를 주소에 두어야 한다 (본문 순서: path → overwrite → file)
         target = f"{url}?api=SYNO.FileStation.Upload&version={v}&method=upload&_sid={self.sid}"
-        fields = [("path", (None, folder)), ("create_parents", (None, "true")), ("overwrite", (None, "true")),
-                  ("file", (filename, data, content_type))]
+        fields = [("path", (None, folder)), ("create_parents", (None, "true")), ("overwrite", (None, "true"))]
+        if mtime is not None:
+            ms = str(int(mtime.timestamp() * 1000))
+            fields += [("mtime", (None, ms)), ("crtime", (None, ms))]
+        fields.append(("file", (filename, data, content_type)))
         try:
             r = self.http.post(target, files=fields, timeout=settings.SYNOLOGY_TIMEOUT_SECONDS * 10)
             body = r.json()
