@@ -47,6 +47,7 @@ api = [
     path("groups/<int:group_id>/kidsnote/collections", kidsnote.CollectionListView.as_view()),
     path("kidsnote/collections/<int:collection_id>/stop", kidsnote.CollectionStopView.as_view()),
     path("groups/<int:group_id>/notes", kidsnote.NoteListView.as_view()),
+    path("groups/<int:group_id>/kidsnote/nas", kidsnote.KidsnoteNasView.as_view()),
     path("groups/<int:group_id>/sources", photos.SourceListView.as_view()),
     path("sources/<int:source_id>", photos.SourceDetailView.as_view()),
     path("sources/<int:source_id>/sync", photos.SourceSyncView.as_view()),

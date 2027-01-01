@@ -36,6 +36,7 @@ def run_once() -> int:
     from apps.kidsnote import collect
     from apps.kidsnote.models import Collection
     from apps.photos import sync
+    collect.settle_stops()
     collect.requeue_stale()
     for cid in list(Collection.objects.filter(status=Collection.PENDING).order_by("created_at").values_list("id", flat=True)):
         collect.run(cid)

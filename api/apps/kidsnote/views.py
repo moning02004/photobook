@@ -9,6 +9,7 @@ from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from apps.groups.access import membership, owner
+from apps.kidsnote import collect
 from apps.kidsnote.client import Client, KidsnoteError
 from apps.kidsnote.models import Collection, KidsnoteAccount, kidsnote_of
 from apps.photos.models import Source
@@ -140,6 +141,7 @@ def _day(v) -> date | None:
 class CollectionListView(APIView):
     def get(self, request, group_id):
         membership(request.user, group_id)
+        collect.settle_stops()
         rows = Collection.objects.filter(source__group_id=group_id).select_related("source", "created_by").order_by("-created_at")[:20]
         return Response([collection_json(c) for c in rows])
 
@@ -175,6 +177,7 @@ class CollectionStopView(APIView):
                 status=Collection.STOPPED, stop_requested=True, finished_at=timezone.now())
         elif c.status == Collection.RUNNING:
             Collection.objects.filter(id=c.id).update(stop_requested=True)  # 지금 알림장까지 하고 멈춘다
+            collect.settle_stops()  # 맡은 일꾼이 없으면(서버를 다시 띄움) 바로 멈춤
         c.refresh_from_db()
         return Response(collection_json(c))
 
@@ -231,3 +234,56 @@ class NoteListView(APIView):
                              "first": agg["first"].isoformat() if agg["first"] else None,
                              "last": agg["last"].isoformat() if agg["last"] else None}
         return Response(data)
+
+
+# ---- 관리자 페이지: NAS 에 올리기 ------------------------------------------------------
+
+class KidsnoteNasView(APIView):
+    """GET 상태 · PATCH {nas_save?, nas_album_name?} · POST {redo?, delete_album?} 올리기 시작 (관리자만)"""
+
+    def _account(self, request, group_id):
+        owner(request.user, group_id)
+        a = kidsnote_of(group_id)
+        if a is None:
+            raise Http404
+        return a
+
+    def _json(self, a):
+        from apps.kidsnote import nas as kidsnote_nas
+        from apps.synology.models import nas_of
+        return {"nas_save": a.nas_save, "nas_album_name": a.nas_album_name, "nas_connected": nas_of(a.group_id) is not None,
+                **kidsnote_nas.status(a)}
+
+    def get(self, request, group_id):
+        return Response(self._json(self._account(request, group_id)))
+
+    def patch(self, request, group_id):
+        a = self._account(request, group_id)
+        d = request.data
+        if "nas_save" in d:
+            if d["nas_save"] not in dict(KidsnoteAccount.NAS_CHOICES):
+                return Response({"nas_save": ["NAS 저장 방법을 골라 주세요."]}, status=400)
+            a.nas_save = d["nas_save"]
+        if "nas_album_name" in d:
+            name = " ".join(str(d["nas_album_name"] or "").split())[:80]
+            if not name:
+                return Response({"nas_album_name": ["앨범 이름을 넣어 주세요."]}, status=400)
+            if name != a.nas_album_name:
+                a.nas_album_id = None  # 새 이름으로 찾거나 만든다
+            a.nas_album_name = name
+        a.save(update_fields=["nas_save", "nas_album_name", "nas_album_id", "updated_at"])
+        return Response(self._json(a))
+
+    def post(self, request, group_id):
+        from apps.kidsnote import nas as kidsnote_nas
+        from apps.synology.models import nas_of
+        a = self._account(request, group_id)
+        if nas_of(group_id) is None:
+            return Response({"detail": "NAS 연결이 없어요. 설정에서 NAS 를 먼저 연결해 주세요."}, status=400)
+        if a.nas_save == KidsnoteAccount.NAS_OFF:
+            return Response({"detail": "NAS 에 넣지 않기로 돼 있어요. 올릴 사진을 먼저 골라 주세요."}, status=400)
+        redo = bool(request.data.get("redo"))
+        if not kidsnote_nas.start_upload(a, redo=redo, delete_album=redo and bool(request.data.get("delete_album"))):
+            return Response({"detail": "이미 NAS 에 올리고 있어요."}, status=400)
+        a.refresh_from_db()
+        return Response(self._json(a), status=202)

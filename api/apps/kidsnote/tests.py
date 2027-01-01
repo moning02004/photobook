@@ -2,6 +2,7 @@ from datetime import UTC, date, datetime
 from unittest import mock
 
 from django.test import TestCase, override_settings
+from django.utils import timezone
 
 from apps.kidsnote import client as kn
 from apps.kidsnote import worker
@@ -141,6 +142,10 @@ class FakeNas:
 
     def add_to_album(self, album_id, ids):
         self.added += ids
+
+    def delete_album(self, album_id):
+        self.albums = {k: v for k, v in self.albums.items() if v != album_id}
+        self.deleted = getattr(self, "deleted", []) + [album_id]
 
 
 @override_settings(KIDSNOTE_ENTRY_PAUSE_SECONDS=0)
@@ -420,6 +425,65 @@ class FlowTest(Base):
         with mock.patch.object(NasConnection, "client", return_value=nas):
             sync.sync(src.id)
         self.assertEqual(nas.added, before)
+
+    def test_stop_when_server_restarted_mid_collection_is_immediate(self):
+        from datetime import timedelta
+        self.connect()
+        src = self.add_child()
+        c = Collection.objects.create(source=src, status=Collection.RUNNING, created_by=self.user,
+                                      heartbeat_at=timezone.now() - timedelta(minutes=4))  # 돌던 서버가 내려감
+        Source.objects.filter(id=src.id).update(sync_status="running", sync_started_at=timezone.now() - timedelta(minutes=4))
+        d = self.api.post(f"/api/kidsnote/collections/{c.id}/stop").json()
+        self.assertEqual(d["status"], "stopped")  # '멈추는 중'에 머물지 않는다
+        src.refresh_from_db()
+        self.assertEqual(src.sync_status, "idle")
+        # 살아 있는(방금 표시한) 수집은 지금 알림장까지 기다린다
+        c2 = Collection.objects.create(source=src, status=Collection.RUNNING, created_by=self.user, heartbeat_at=timezone.now())
+        self.assertEqual(self.api.post(f"/api/kidsnote/collections/{c2.id}/stop").json()["status"], "running")
+
+    def test_admin_nas_settings_and_redo_upload(self):
+        class Now:  # 스레드 대신 바로
+            def __init__(self, target, args, **kw):
+                self.target, self.args = target, args
+
+            def start(self):
+                self.target(*self.args)
+
+        NasConnection.objects.create(group=self.group, base_url="https://nas", account="a", password="p")
+        nas = FakeNas()
+        url = f"/api/groups/{self.group.id}/kidsnote/nas"
+        with mock.patch.object(NasConnection, "client", return_value=nas), mock.patch("apps.kidsnote.nas.threading.Thread", Now):
+            self.connect()
+            src = self.add_child()
+            d = self.api.get(url).json()
+            self.assertEqual((d["total"], d["uploaded"], d["in_album"], d["running"]), (1, 1, 1, False))
+            # 알림장 사진까지 + 새 앨범 이름 → 지금 올리기: 남은 것만 새 폴더로
+            d = self.api.patch(url, {"nas_save": "all", "nas_album_name": " 우리 아이  키즈노트 "}, format="json").json()
+            self.assertEqual((d["nas_album_name"], d["total"], d["uploaded"]), ("우리 아이 키즈노트", 4, 1))
+            self.assertEqual(self.api.patch(url, {"nas_album_name": " "}, format="json").status_code, 400)
+            nas.files.clear()
+            with self.captureOnCommitCallbacks(execute=True):
+                self.assertEqual(self.api.post(url, {}, format="json").status_code, 202)
+            self.assertEqual({f for f, _ in nas.files}, {"/home/Photos/우리 아이 키즈노트/민준"})
+            self.assertEqual(len(nas.files), 3)
+            self.assertIn("우리 아이 키즈노트", nas.albums)
+            # 처음부터 다시 (앨범 지우고): 다 다시 올리고 앨범을 새로 만든다
+            nas.files.clear()
+            album = KidsnoteAccount.objects.get().nas_album_id
+            with self.captureOnCommitCallbacks(execute=True):
+                self.assertEqual(self.api.post(url, {"redo": True, "delete_album": True}, format="json").status_code, 202)
+            self.assertEqual(nas.deleted, [album])
+            self.assertEqual(len(nas.files), 4)
+            d = self.api.get(url).json()
+            self.assertEqual((d["total"], d["uploaded"], d["in_album"], d["running"], d["error"]), (4, 4, 4, False, ""))
+            self.assertEqual(Photo.objects.filter(source=src, nas_in_album=True).count(), 4)
+        # 도는 중이면 또 시작하지 않는다 · 관리자만
+        KidsnoteAccount.objects.update(nas_started_at=timezone.now())
+        self.assertEqual(self.api.post(url, {}, format="json").status_code, 400)
+        from apps.groups.models import Membership
+        Membership.objects.create(group=self.group, user=self.other)
+        self.api.force_authenticate(self.other)
+        self.assertEqual(self.api.get(url).status_code, 403)
 
     def test_unindexed_photos_are_retried_later_and_by_tick(self):
         from django.core.management import call_command

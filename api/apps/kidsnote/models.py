@@ -22,6 +22,9 @@ class KidsnoteAccount(models.Model):
     nas_album_id = models.BigIntegerField(null=True, blank=True)   # 찾았거나 만든 앨범 (지워졌으면 다시 찾는다)
     last_ok_at = models.DateTimeField(null=True, blank=True)
     last_error = models.CharField(max_length=300, blank=True)
+    nas_started_at = models.DateTimeField(null=True, blank=True)  # 관리자가 누른 'NAS 에 올리기'가 도는 중
+    nas_finished_at = models.DateTimeField(null=True, blank=True)
+    nas_error = models.CharField(max_length=300, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

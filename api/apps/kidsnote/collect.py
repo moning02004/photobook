@@ -12,7 +12,19 @@ from apps.kidsnote.models import Collection, KidsnoteAccount
 from apps.photos.models import Source
 
 log = logging.getLogger(__name__)
-STALE = timedelta(minutes=15)
+STALE = timedelta(minutes=10)   # 표시가 이만큼 끊기면 돌던 서버가 내려간 것 → 다시 줄 세운다
+QUIET = timedelta(minutes=3)    # 중단을 눌렀는데 이만큼 조용하면 기다리지 않고 바로 멈춤으로
+
+
+def settle_stops() -> int:
+    """중단을 눌렀는데 맡은 일꾼이 없는(서버를 다시 띄워 끊긴) 수집은 바로 '중단했어요'로"""
+    now = timezone.now()
+    rows = list(Collection.objects.filter(status=Collection.RUNNING, stop_requested=True, heartbeat_at__lt=now - QUIET)
+                .values_list("id", "source_id"))
+    for cid, sid in rows:
+        if Collection.objects.filter(id=cid, status=Collection.RUNNING).update(status=Collection.STOPPED, finished_at=now):
+            Source.objects.filter(id=sid, sync_status="running", sync_started_at__lt=now - QUIET).update(sync_status="idle")
+    return len(rows)
 
 
 def requeue_stale() -> None:
@@ -36,7 +48,14 @@ def run(collection_id: int) -> bool:
         Collection.objects.filter(id=c.id).update(status=Collection.PENDING)  # 자동 확인이 끝나면 다음에
         return False
 
-    def should_stop() -> bool:
+    last_beat = [timezone.now()]
+
+    def should_stop() -> bool:  # 1분 쉬는 동안에도 3초마다 불린다 → 살아 있다는 표시도 여기서
+        t = timezone.now()
+        if t - last_beat[0] > timedelta(seconds=20):
+            last_beat[0] = t
+            Collection.objects.filter(id=c.id).update(heartbeat_at=t)
+            Source.objects.filter(id=source.id).update(sync_started_at=t)
         return Collection.objects.filter(id=c.id, stop_requested=True).exists()
 
     def progress(result, day):

@@ -368,6 +368,10 @@ class Client:
             cur = int(found)
         return cur
 
+    def delete_album(self, album_id: int) -> None:
+        """앨범만 지운다 (사진 파일은 NAS 에 그대로)"""
+        self.call("SYNO.Foto.Browse.Album", "delete", http="POST", id=[album_id])
+
     def add_to_album(self, album_id: int, item_ids: list[int]) -> None:
         for i in range(0, len(item_ids), 100):
             self.call("SYNO.Foto.Browse.NormalAlbum", "add_item", http="POST", id=album_id, item=item_ids[i:i + 100])
