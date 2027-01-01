@@ -5,7 +5,8 @@ import {useQuery, useQueryClient} from "@tanstack/react-query";
 import Link from "next/link";
 import {useState} from "react";
 import toast from "react-hot-toast";
-import {LuRefreshCw, LuUpload} from "react-icons/lu";
+import {LuRefreshCw, LuSquare, LuUpload} from "react-icons/lu";
+import {ask} from "@/components/dialog";
 import {Button, Card, Field, Sheet, Spinner, inputClass} from "@/components/ui";
 import {api, toastError} from "@/lib/api";
 import {ago} from "@/lib/format";
@@ -13,7 +14,7 @@ import type {Group, KidsnoteNasSave} from "@/lib/types";
 
 type NasState = {
     nas_save: KidsnoteNasSave; nas_album_name: string; nas_connected: boolean; folder: string
-    total: number; uploaded: number; in_album: number; running: boolean; error: string; finished_at: string | null
+    total: number; uploaded: number; in_album: number; running: boolean; stop_requested: boolean; error: string; finished_at: string | null
 }
 const SAVE: {key: KidsnoteNasSave; label: string}[] = [
     {key: "albums", label: "앨범 사진만"}, {key: "all", label: "알림장 사진까지"}, {key: "off", label: "넣지 않기"},
@@ -50,12 +51,25 @@ export function AdminNas({group}: {group: Group}) {
             setRedoOpen(false);
         } catch (e) { toastError(e); } finally { setBusy(false); }
     };
+    const stop = async () => {
+        if (!(await ask({title: "NAS 올리기를 멈출까요?", body: "지금 사진까지 올리고 멈춰요. 올린 사진은 남고, 나중에 이어서 올릴 수 있어요.", confirm: "멈추기", danger: true}))) return;
+        try {
+            qc.setQueryData(key, await api<NasState>(`/groups/${group.id}/kidsnote/nas/stop`, {method: "POST"}));
+        } catch (e) { toastError(e); }
+    };
     const left = data.total - data.uploaded;
     return (
         <Card className="mt-2 p-4">
             <div className="flex items-center justify-between">
                 <p className="text-[13.5px] font-bold text-ink">NAS 앨범</p>
-                {data.running ? <span className="text-[12.5px] text-accent font-semibold inline-flex items-center gap-1.5"><Spinner/>올리는 중</span> : null}
+                {data.running ? (
+                    <span className="flex items-center gap-2">
+                        <span className="text-[12.5px] text-accent font-semibold inline-flex items-center gap-1.5"><Spinner/>{data.stop_requested ? "멈추는 중…" : "올리는 중"}</span>
+                        {!data.stop_requested ? (
+                            <Button variant="ghost" onClick={stop} className="!h-8 !px-2.5 !text-[12.5px] text-bad"><LuSquare size={12}/>중단</Button>
+                        ) : null}
+                    </span>
+                ) : null}
             </div>
             {!data.nas_connected ? (
                 <p className="mt-2 text-[13px] text-ink3">NAS 가 연결돼 있지 않아요. <Link href="/settings" className="text-accent font-semibold">설정에서 연결</Link></p>
@@ -76,7 +90,7 @@ export function AdminNas({group}: {group: Group}) {
                     </div>
                     <p className="mt-3 text-[12.5px] text-ink3 break-all">
                         {data.nas_save === "off" ? "NAS 에 넣지 않아요." : <>올림 <b className="text-ink2">{data.uploaded}</b> / {data.total}장 · 앨범에 {data.in_album}장 · {data.folder}</>}
-                        {!data.running && data.finished_at ? ` · ${ago(data.finished_at)} 올림` : ""}
+                        {!data.running && data.finished_at ? ` · ${ago(data.finished_at)} ${data.stop_requested ? "중단함" : "올림"}` : ""}
                     </p>
                     {data.error ? <p className="mt-1 text-[12.5px] text-bad">{data.error}</p> : null}
                     {data.nas_save !== "off" ? (

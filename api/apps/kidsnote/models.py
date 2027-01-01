@@ -25,6 +25,7 @@ class KidsnoteAccount(models.Model):
     nas_started_at = models.DateTimeField(null=True, blank=True)  # 관리자가 누른 'NAS 에 올리기'가 도는 중
     nas_finished_at = models.DateTimeField(null=True, blank=True)
     nas_error = models.CharField(max_length=300, blank=True)
+    nas_stop_requested = models.BooleanField(default=False)  # 관리자가 중단을 눌렀다 (지금 사진까지 하고 멈춘다)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

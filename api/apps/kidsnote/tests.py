@@ -501,10 +501,30 @@ class FlowTest(Base):
         with mock.patch.object(NasConnection, "client", return_value=nas), mock.patch("apps.kidsnote.nas.threading.Thread", Now), \
                 mock.patch("time.sleep") as slept, self.captureOnCommitCallbacks(execute=True):
             self.api.post(url, {"redo": True}, format="json")
-        self.assertEqual(slept.call_count, 30)
+        self.assertEqual(slept.call_count, 300)  # 10초씩 서른 번 (1초마다 중단을 본다)
         d = self.api.get(url).json()
         self.assertEqual((d["uploaded"], d["in_album"]), (4, 0))
         self.assertIn("색인", d["error"])
+        # 중단: 지금 사진까지 올리고 멈춘다 (올린 것은 남고, 다음에 이어서)
+        nas.files.clear()
+        real_upload = nas.upload
+
+        def upload_then_stop(*a, **kw):
+            real_upload(*a, **kw)
+            if len(nas.files) == 1:
+                self.api.post(url + "/stop")
+        nas.upload = upload_then_stop
+        with mock.patch.object(NasConnection, "client", return_value=nas), mock.patch("apps.kidsnote.nas.threading.Thread", Now), \
+                mock.patch("time.sleep"), self.captureOnCommitCallbacks(execute=True):
+            self.api.post(url, {"redo": True}, format="json")
+        self.assertEqual(len(nas.files), 1)
+        d = self.api.get(url).json()
+        self.assertEqual((d["running"], d["stop_requested"], d["uploaded"]), (False, True, 1))
+        # 돌던 서버가 내려가 끊긴 올리기는 중단을 누르면 바로 멈춘다
+        from datetime import timedelta
+        KidsnoteAccount.objects.update(nas_started_at=timezone.now() - timedelta(minutes=5), nas_stop_requested=False)
+        self.assertEqual(self.api.get(url).json()["running"], True)
+        self.assertEqual(self.api.post(url + "/stop").json()["running"], False)
         # 도는 중이면 또 시작하지 않는다 · 관리자만
         KidsnoteAccount.objects.update(nas_started_at=timezone.now())
         self.assertEqual(self.api.post(url, {}, format="json").status_code, 400)

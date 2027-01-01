@@ -32,7 +32,7 @@ def _safe(text: str) -> str:
     return "".join(c for c in text if c not in '\\/:*?"<>|').strip()[:40] or "아이"
 
 
-def save(account: KidsnoteAccount, source: Source) -> str:
+def save(account: KidsnoteAccount, source: Source, should_stop=None) -> str:
     """올리기만 하고 앨범에 넣기는 LINK_AFTER 뒤로 예약한다. 경고 한 줄 (없으면 빈 문자열). NAS 가 없거나 끄면 아무것도 안 한다"""
     if account.nas_save == KidsnoteAccount.NAS_OFF:
         return ""
@@ -45,6 +45,8 @@ def save(account: KidsnoteAccount, source: Source) -> str:
     todo = targets(account, Photo.objects.filter(source=source)).filter(nas_file="")
     try:
         for p in todo.select_related("note").order_by("taken_at")[:UPLOAD_BATCH]:
+            if should_stop and should_stop():
+                break
             ext = Path(p.original_key).suffix or ".jpg"
             name = f"{p.note.date:%Y-%m-%d}_{p.note.kind}_{p.id}{ext}"
             try:
@@ -110,7 +112,7 @@ def status(account: KidsnoteAccount) -> dict:
     c = base.aggregate(total=Count("id"), uploaded=Count("id", filter=~Q(nas_file="")),
                        in_album=Count("id", filter=Q(nas_in_album=True)))
     running = bool(account.nas_started_at and account.nas_started_at > timezone.now() - STALE)
-    return c | {"running": running, "error": account.nas_error,
+    return c | {"running": running, "stop_requested": account.nas_stop_requested, "error": account.nas_error,
                 "finished_at": account.nas_finished_at.isoformat() if account.nas_finished_at else None,
                 "folder": f"{ROOT}/{_safe(account.nas_album_name)}"}
 
@@ -119,7 +121,8 @@ def start_upload(account: KidsnoteAccount, *, redo: bool = False, delete_album: 
     """맡을 수 있으면 True (이미 도는 중이면 False). 일은 따로 된 스레드에서 (포토북 일꾼을 막지 않게)"""
     now = timezone.now()
     took = KidsnoteAccount.objects.filter(id=account.id).filter(
-        Q(nas_started_at__isnull=True) | Q(nas_started_at__lt=now - STALE)).update(nas_started_at=now, nas_error="")
+        Q(nas_started_at__isnull=True) | Q(nas_started_at__lt=now - STALE)).update(
+        nas_started_at=now, nas_error="", nas_stop_requested=False)
     if not took:
         return False
     transaction.on_commit(lambda: threading.Thread(target=upload_all, args=(account.id, redo, delete_album),
@@ -127,11 +130,35 @@ def start_upload(account: KidsnoteAccount, *, redo: bool = False, delete_album: 
     return True
 
 
+QUIET = timedelta(minutes=3)  # 중단을 눌렀는데 이만큼 소식이 없으면 (서버를 다시 띄워 끊김) 바로 멈춤으로
+
+
+def request_stop(account: KidsnoteAccount) -> None:
+    now = timezone.now()
+    KidsnoteAccount.objects.filter(id=account.id, nas_started_at__isnull=False).update(nas_stop_requested=True)
+    KidsnoteAccount.objects.filter(id=account.id, nas_started_at__lt=now - QUIET).update(
+        nas_started_at=None, nas_finished_at=now)
+
+
+def _stopper(account_id: int):
+    """중단을 눌렀는지 (살아 있다는 표시도 20초마다 남긴다)"""
+    last = [timezone.now()]
+
+    def stop() -> bool:
+        t = timezone.now()
+        if t - last[0] > timedelta(seconds=20):
+            last[0] = t
+            KidsnoteAccount.objects.filter(id=account_id, nas_started_at__isnull=False).update(nas_started_at=t)
+        return KidsnoteAccount.objects.filter(id=account_id, nas_stop_requested=True).exists()
+    return stop
+
+
 def upload_all(account_id: int, redo: bool = False, delete_album: bool = False) -> None:
     from django.db import close_old_connections
     close_old_connections()
     account = KidsnoteAccount.objects.get(id=account_id)
     error = ""
+    stop = _stopper(account_id)
     try:
         nas = nas_of(account.group_id)
         if nas is None:
@@ -155,8 +182,8 @@ def upload_all(account_id: int, redo: bool = False, delete_album: bool = False) 
         for source in Source.objects.filter(group_id=account.group_id, kind=Source.KIDSNOTE):
             left = targets(account, Photo.objects.filter(source=source)).filter(nas_file="")
             remaining = left.count()
-            while remaining:
-                if warning := save(account, source):
+            while remaining and not stop():
+                if warning := save(account, source, should_stop=stop):
                     error = warning
                     break
                 KidsnoteAccount.objects.filter(id=account.id).update(nas_started_at=timezone.now())  # 아직 하는 중
@@ -164,10 +191,10 @@ def upload_all(account_id: int, redo: bool = False, delete_album: bool = False) 
                 if now_left >= remaining:  # 더 줄지 않으면 (올릴 수 없는 사진) 멈춘다
                     break
                 remaining = now_left
-            if error:
+            if error or stop():
                 break
-        if not error:
-            error = _link_now(account)
+        if not error and not stop():
+            error = _link_now(account, stop)
     except SynologyError as e:
         error = str(e)[:300]
     except Exception:
@@ -178,16 +205,19 @@ def upload_all(account_id: int, redo: bool = False, delete_album: bool = False) 
                                                              nas_error=error[:300])
 
 
-def _link_now(account: KidsnoteAccount) -> str:
+def _link_now(account: KidsnoteAccount, stop=lambda: False) -> str:
     """관리자가 누른 올리기: 앨범 넣기까지 여기서 (NAS 색인을 10초마다 약 5분 기다린다). 문제는 한 줄로"""
     import time
     nas = nas_of(account.group_id)
     sources = list(Source.objects.filter(group_id=account.group_id, kind=Source.KIDSNOTE))
     for _ in range(LINK_TRIES):
         waiting = [s for s in sources if pending(s)]
-        if not waiting:
+        if not waiting or stop():
             return ""
-        time.sleep(LINK_AFTER)
+        for _ in range(LINK_AFTER):
+            if stop():
+                return ""
+            time.sleep(1)
         KidsnoteAccount.objects.filter(id=account.id).update(nas_started_at=timezone.now())
         account.refresh_from_db()
         for s in waiting:

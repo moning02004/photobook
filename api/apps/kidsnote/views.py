@@ -287,3 +287,17 @@ class KidsnoteNasView(APIView):
             return Response({"detail": "이미 NAS 에 올리고 있어요."}, status=400)
         a.refresh_from_db()
         return Response(self._json(a), status=202)
+
+
+class KidsnoteNasStopView(APIView):
+    """POST: 관리자 'NAS 에 올리기' 중단 (지금 사진까지 올리고 멈춘다. 올린 것은 남는다)"""
+
+    def post(self, request, group_id):
+        from apps.kidsnote import nas as kidsnote_nas
+        owner(request.user, group_id)
+        a = kidsnote_of(group_id)
+        if a is None:
+            raise Http404
+        kidsnote_nas.request_stop(a)
+        a.refresh_from_db()
+        return Response(KidsnoteNasView()._json(a))
