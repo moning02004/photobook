@@ -496,6 +496,15 @@ class FlowTest(Base):
             d = self.api.get(url).json()
             self.assertEqual((d["total"], d["uploaded"], d["in_album"], d["running"], d["error"]), (4, 4, 4, False, ""))
             self.assertEqual(Photo.objects.filter(source=src, nas_in_album=True).count(), 4)
+        # NAS 가 아직 색인 전이면: 기다려 보고, 그래도 안 되면 이유를 남긴다
+        nas.folder_id = lambda path: None
+        with mock.patch.object(NasConnection, "client", return_value=nas), mock.patch("apps.kidsnote.nas.threading.Thread", Now), \
+                mock.patch("time.sleep") as slept, self.captureOnCommitCallbacks(execute=True):
+            self.api.post(url, {"redo": True}, format="json")
+        self.assertEqual(slept.call_count, 30)
+        d = self.api.get(url).json()
+        self.assertEqual((d["uploaded"], d["in_album"]), (4, 0))
+        self.assertIn("색인", d["error"])
         # 도는 중이면 또 시작하지 않는다 · 관리자만
         KidsnoteAccount.objects.update(nas_started_at=timezone.now())
         self.assertEqual(self.api.post(url, {}, format="json").status_code, 400)

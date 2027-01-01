@@ -19,6 +19,7 @@ import json
 import logging
 import re
 import threading
+import unicodedata
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from urllib.parse import urlparse
@@ -347,7 +348,8 @@ class Client:
 
     def find_album(self, name: str) -> int | None:
         """내 앨범 중 이름이 같은 것 (여러 개면 사진이 가장 많은 것)"""
-        same = [a for a in self.albums(limit=1000) if a["name"].strip() == name.strip()]
+        want = unicodedata.normalize("NFC", name.strip())
+        same = [a for a in self.albums(limit=1000) if unicodedata.normalize("NFC", a["name"].strip()) == want]
         return max(same, key=lambda a: a["item_count"])["id"] if same else None
 
     def folder_id(self, path: str) -> int | None:
@@ -359,7 +361,9 @@ class Client:
             offset = 0
             while found is None:
                 rows = self.call("SYNO.Foto.Browse.Folder", "list", id=cur, offset=offset, limit=500).get("list", [])
-                found = next((f["id"] for f in rows if str(f.get("name", "")).rstrip("/").rsplit("/", 1)[-1] == part), None)
+                want = unicodedata.normalize("NFC", part)
+                found = next((f["id"] for f in rows if unicodedata.normalize(
+                    "NFC", str(f.get("name", "")).rstrip("/").rsplit("/", 1)[-1]) == want), None)
                 if len(rows) < 500:
                     break
                 offset += 500

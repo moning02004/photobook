@@ -143,6 +143,7 @@ def upload_all(account_id: int, redo: bool = False, delete_album: bool = False) 
                 if album_id:
                     try:
                         client.delete_album(album_id)
+                        log.info("키즈노트 NAS 앨범 %s 지움", album_id)
                     except SynologyError as e:
                         log.warning("키즈노트 NAS 앨범을 지우지 못함: %s", e)  # 이미 지웠으면 그냥 간다
             Photo.objects.filter(source__group_id=account.group_id, source__kind=Source.KIDSNOTE).update(
@@ -165,6 +166,8 @@ def upload_all(account_id: int, redo: bool = False, delete_album: bool = False) 
                 remaining = now_left
             if error:
                 break
+        if not error:
+            error = _link_now(account)
     except SynologyError as e:
         error = str(e)[:300]
     except Exception:
@@ -173,6 +176,28 @@ def upload_all(account_id: int, redo: bool = False, delete_album: bool = False) 
     finally:
         KidsnoteAccount.objects.filter(id=account_id).update(nas_started_at=None, nas_finished_at=timezone.now(),
                                                              nas_error=error[:300])
+
+
+def _link_now(account: KidsnoteAccount) -> str:
+    """관리자가 누른 올리기: 앨범 넣기까지 여기서 (NAS 색인을 10초마다 약 5분 기다린다). 문제는 한 줄로"""
+    import time
+    nas = nas_of(account.group_id)
+    sources = list(Source.objects.filter(group_id=account.group_id, kind=Source.KIDSNOTE))
+    for _ in range(LINK_TRIES):
+        waiting = [s for s in sources if pending(s)]
+        if not waiting:
+            return ""
+        time.sleep(LINK_AFTER)
+        KidsnoteAccount.objects.filter(id=account.id).update(nas_started_at=timezone.now())
+        account.refresh_from_db()
+        for s in waiting:
+            try:
+                _link(nas.client(), account, s, f"/{_safe(account.nas_album_name)}/{_safe(s.name)}")
+            except SynologyError as e:
+                log.warning("키즈노트 → NAS 앨범 넣기 실패 (%s): %s", s.name, e)
+                return f"'{account.nas_album_name}' 앨범에 넣지 못했어요: {e}"[:300]
+    left = sum(Photo.objects.filter(source=s, nas_in_album=False).exclude(nas_file="").count() for s in sources)
+    return f"NAS 가 아직 {left}장을 색인하지 않아 앨범에 못 넣었어요. 색인이 끝나면 자동으로 넣어요 (15분마다)." if left else ""
 
 
 def pending(source: Source) -> bool:
@@ -230,11 +255,14 @@ def _link(client, account: KidsnoteAccount, source: Source, rel: str) -> None:
                    .values_list("nas_file", "id"))
     if waiting:
         folder_id = client.folder_id(rel)
+        found = 0
         if folder_id:
             by_name = {Path(f).name: pid for f, pid in waiting.items()}
             for it in client.iter_items(folder_id=folder_id):
                 if it.filename in by_name:
                     Photo.objects.filter(id=by_name[it.filename]).update(nas_item_id=it.id)
+                    found += 1
+        log.info("키즈노트 → NAS %s: 폴더 %s (번호 %s), 기다리는 %d장 중 색인된 %d장", source.name, rel, folder_id, len(waiting), found)
     ready = list(Photo.objects.filter(source=source, nas_item_id__isnull=False, nas_in_album=False)
                  .values_list("id", "nas_item_id"))
     if not ready:
@@ -250,8 +278,10 @@ def _link(client, account: KidsnoteAccount, source: Source, rel: str) -> None:
         album_id = client.find_album(account.nas_album_name)
         if album_id:
             client.add_to_album(album_id, ids)
+            log.info("키즈노트 → NAS: 있던 앨범 '%s'(%s)에 %d장", account.nas_album_name, album_id, len(ids))
         else:
             album_id = client.create_album(account.nas_album_name, ids)
+            log.info("키즈노트 → NAS: 앨범 '%s'(%s)을 만들고 %d장", account.nas_album_name, album_id, len(ids))
         KidsnoteAccount.objects.filter(id=account.id).update(nas_album_id=album_id)
         account.nas_album_id = album_id
     Photo.objects.filter(id__in=[pid for pid, _ in ready]).update(nas_in_album=True)
