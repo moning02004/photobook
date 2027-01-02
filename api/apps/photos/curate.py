@@ -318,6 +318,20 @@ def _ask_scores(photos: list[Photo]) -> tuple[list[tuple[Photo, str]], dict]:
                                timeout=settings.AI_BATCH_TIMEOUT_SECONDS)
 
 
+def _ask_split(photos: list[Photo]) -> list[tuple[list[tuple[Photo, str]], dict]]:
+    """답을 못 읽은 묶음은 반으로 나눠 다시 묻는다 (길게 쓰다 잘리거나 글로 답한 경우 작은 묶음은 대개 된다).
+    한 장까지 줄여도 못 읽으면 그 사진만 건너뛴다. 서버에 닿지 않는 오류는 그대로 올려 보낸다"""
+    try:
+        return [_ask_scores(photos)]
+    except ai.AIBadAnswer as e:
+        if len(photos) == 1:
+            log.warning("사진 %s 점수 답을 못 읽어 건너뜀: %s", photos[0].id, e)
+            return []
+        half = len(photos) // 2
+        log.info("점수 답을 못 읽어 %d장 묶음을 %d·%d장으로 나눠 다시 물음", len(photos), half, len(photos) - half)
+        return _ask_split(photos[:half]) + _ask_split(photos[half:])
+
+
 def _eta(seconds: float) -> str:
     if seconds < 60:
         return "곧 끝나요"
@@ -337,10 +351,10 @@ def score(photos: list[Photo], progress=None) -> None:
         progress(f"사진 보는 중 0/{len(todo)}")
     started, seen, failed = monotonic(), 0, 0
     with ThreadPoolExecutor(max_workers=settings.AI_CONCURRENCY) as pool:
-        futures = [pool.submit(_ask_scores, b) for b in batches]
+        futures = [pool.submit(_ask_split, b) for b in batches]
         for fut in as_completed(futures):
             try:
-                batch, data = fut.result()
+                answers = fut.result()
             except ai.AIError as e:
                 log.warning("점수 매기기 실패: %s", e)
                 failed += 1
@@ -349,11 +363,14 @@ def score(photos: list[Photo], progress=None) -> None:
                         f.cancel()
                     raise  # 처음 묶음들부터 안 되면 서버 문제 — 사용자에게 알린다
                 continue
-            seen += len(batch)
-            _save_scores(batch, data, model)
+            for batch, data in answers:
+                seen += len(batch)
+                _save_scores(batch, data, model)
             if progress:
                 left = (monotonic() - started) / max(seen, 1) * (len(todo) - seen)
                 progress(f"사진 보는 중 {seen}/{len(todo)} · {_eta(left)}")
+    if seen == 0:  # 한 장도 점수를 못 받았다: 모델이 사진을 못 보는 것 (비전 모델인지 확인)
+        raise ai.AIError("AI 가 사진을 보고 답하지 못했어요. 사진을 볼 수 있는 모델인지 확인해 주세요.")
 
 
 def _save_scores(batch: list[tuple[Photo, str]], data: dict, model: str) -> None:

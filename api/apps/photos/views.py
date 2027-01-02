@@ -424,7 +424,7 @@ class BookListView(APIView):
         with transaction.atomic():
             criteria = {"period": period} if period else {}
             if isinstance(notes := request.data.get("notes"), dict):  # 키즈노트 알림장 PDF 로 볼 포토북 {text}
-                criteria["notes"] = {"text": bool(notes.get("text", True))}
+                criteria["notes"] = {"text": bool(notes.get("text", True)), "photo_days": bool(notes.get("photo_days", False))}
             book = Book.objects.create(group=m.group, created_by=request.user, prompt=prompt, title=prompt[:40] or "포토북",
                                        criteria=criteria)
             if sources:

@@ -9,7 +9,7 @@ import re
 import requests
 from django.conf import settings
 
-from apps.ai.errors import AIError
+from apps.ai.errors import AIBadAnswer, AIError
 
 log = logging.getLogger(__name__)
 _http = requests.Session()  # 같은 서버에 여러 번 부르니 연결을 다시 쓴다
@@ -50,10 +50,10 @@ def chat_json(system: str, user_content, *, max_tokens: int | None = None, timeo
         data = salvage(text)
         if data is None:
             log.warning("AI 답을 읽지 못함 (%s, %d자): %r", "길이 제한에 잘림" if cut else "JSON 아님", len(text), text[:300])
-            raise AIError("AI 답을 읽지 못했어요. 다시 해 주세요.") from None
+            raise AIBadAnswer("AI 답을 읽지 못했어요. 다시 해 주세요.") from None
         log.info("잘린 AI 답에서 %d개를 살렸어요", len(next(iter(data.values()))))
     if not isinstance(data, dict):
-        raise AIError("AI 답을 읽지 못했어요. 다시 해 주세요.")
+        raise AIBadAnswer("AI 답을 읽지 못했어요. 다시 해 주세요.")
     return data
 
 

@@ -46,6 +46,7 @@ function Make() {
     const [child, setChild] = useState<number | null>(params.get("source") ? Number(params.get("source")) : null);
     const [photos, setPhotos] = useState<PhotoMode>("all");
     const [text, setText] = useState(true);
+    const [photoDays, setPhotoDays] = useState(false);  // 사진 없는 날 빼기 (글 빼기면 늘 그렇다)
     const [wish, setWish] = useState("웃는 얼굴, 귀여운 사진");
     const {start, end} = key === "custom" ? custom : RANGES.find((r) => r.key === key)!.range();
     const badRange = !start || !end || end < start;
@@ -54,7 +55,7 @@ function Make() {
     const make = useMutation({
         mutationFn: () => api<Book>(`/groups/${group.id}/books`, {method: "POST", body: {
             prompt: `${wish.trim() || "잘 나온 사진"} (어린이집 알림장)`, start, end,
-            source_ids: child ? [child] : kids.map((k) => k.id), notes: {text},
+            source_ids: child ? [child] : kids.map((k) => k.id), notes: {text, photo_days: photoDays},
         }}),
         onSuccess: async (b) => { await qc.invalidateQueries({queryKey: ["books"]}); router.push(`/books/${b.id}`); },
         onError: toastError,
@@ -65,6 +66,7 @@ function Make() {
         if (child) p.set("source", String(child));
         if (photos === "none") p.set("photos", "none");
         if (!text) p.set("text", "0");
+        else if (photoDays && photos !== "none") p.set("photo_days", "1");
         router.push(`/notes/print?${p}`);
     };
 
@@ -121,6 +123,16 @@ function Make() {
                         </button>
                     ))}
                 </div>
+
+                {text && photos !== "none" ? (
+                    <label className="mt-3 flex items-center gap-3 rounded-2xl bg-surface border border-line px-4 py-3 cursor-pointer">
+                        <input type="checkbox" checked={photoDays} onChange={(e) => setPhotoDays(e.target.checked)} className="w-5 h-5 accent-[var(--color-accent)]"/>
+                        <span className="flex-1 min-w-0">
+                            <span className="block text-[14.5px] font-bold text-ink">사진 없는 날 빼기</span>
+                            <span className="block text-[12px] text-ink3">{photos === "ai" ? "AI가 고른 사진이 있는 날만" : "글만 있는 날은 넣지 않아요"}</span>
+                        </span>
+                    </label>
+                ) : null}
 
                 <SectionTitle>꾸미기</SectionTitle>
                 <DaynoteThemePicker/>

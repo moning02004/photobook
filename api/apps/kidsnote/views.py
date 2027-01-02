@@ -210,7 +210,7 @@ def _day_param(request, name):
 class NoteListView(APIView):
     """GET ?source=&kind=report|album&q=&from=&to=&ids=1,2&before=<날짜>_<번호>&limit=  (최신순, 그룹 멤버)
     from·to·ids 는 PDF 로 여러 날 한꺼번에 뽑을 때 (limit 최대 100, order=asc 면 after=<날짜>_<번호> 로 다음 쪽).
-    PDF 고르기: photos=none (사진 빼기) · text=0 (글·생활 기록 빼기, 사진 없는 날은 빠짐)
+    PDF 고르기: photos=none (사진 빼기) · text=0 (글·생활 기록 빼기, 사진 없는 날은 빠짐) · photo_days=1 (사진 없는 날 빼기)
     · book=<포토북> (그 포토북이 고른 사진만, 기간·아이는 포토북 것). 본문이 암호화돼 있어 검색(q)은 읽어서 거른다"""
     PAGE = 20
 
@@ -238,7 +238,10 @@ class NoteListView(APIView):
             return Response({"detail": "사진이나 글 중 하나는 넣어 주세요."}, status=400)
         if no_photos:
             only = set()
-        if no_text:  # 사진이 있는 날만
+        photo_days = no_text or request.query_params.get("photo_days") == "1"
+        if photo_days and no_photos:
+            return Response({"detail": "사진을 빼면 사진 있는 날만 고를 수 없어요."}, status=400)
+        if photo_days:  # 사진이 있는 날만 (AI 가 고른 포토북이면 고른 사진이 있는 날만)
             has = Photo.objects.filter(note_id=OuterRef("pk")).exclude(key="")
             if only is not None:
                 has = has.filter(id__in=only)

@@ -415,6 +415,9 @@ class FlowTest(Base):
         # 사진 빼기: 모든 날, 사진 없이
         self.assertEqual(days("&photos=none"), [(d, 0, t) for d, _, t in every])
         self.assertEqual(self.api.get(url + "&photos=none&text=0").status_code, 400)
+        # 사진 없는 날 빼기: 글은 그대로
+        self.assertEqual(days("&photo_days=1"), with_photos)
+        self.assertEqual(self.api.get(url + "&photos=none&photo_days=1").status_code, 400)
         # 다음 쪽 (오래된 순)
         p1 = self.api.get(url.replace("limit=100", "limit=2")).json()
         p2 = self.api.get(url.replace("limit=100", "limit=100") + f"&after={p1['next']}").json()
@@ -424,7 +427,7 @@ class FlowTest(Base):
                                                                   "source_ids": [src.id], "notes": {"text": False}}, format="json")
         self.assertEqual(r.status_code, 201)
         book = Book.objects.get(id=r.json()["id"])
-        self.assertEqual(book.criteria["notes"], {"text": False})
+        self.assertEqual(book.criteria["notes"], {"text": False, "photo_days": False})
         if book.status == Book.DONE:
             self.assertTrue(book.title.endswith("알림장"), book.title)
         picked = Photo.objects.filter(source=src, note__isnull=False).order_by("taken_at").first()

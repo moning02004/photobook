@@ -1,7 +1,7 @@
 """사진 고르기 AI. AI_PROVIDER=openai_compat 이면 Ollama 같은 OpenAI 호환 서버의 비전 모델(기본 gemma4), none 이면 끔."""
 from django.conf import settings
 
-from apps.ai.errors import AIError
+from apps.ai.errors import AIBadAnswer, AIError
 
 
 def enabled() -> bool:
@@ -24,4 +24,4 @@ def check() -> str:
     return openai_compat.check()
 
 
-__all__ = ["AIError", "chat_json", "check", "enabled", "model_name"]
+__all__ = ["AIBadAnswer", "AIError", "chat_json", "check", "enabled", "model_name"]

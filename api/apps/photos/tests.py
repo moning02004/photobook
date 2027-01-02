@@ -543,6 +543,48 @@ class FlowTest(Base):
         self.assertTrue(all(k.get("max_tokens") for k in seen_kw))  # 모든 부름에 답 길이 상한
         self.assertTrue(all(k.get("timeout") for k in photo_kw))  # 사진 묶음은 기다림 상한도
 
+    @override_settings(AI_PROVIDER="openai_compat", OPENAI_COMPAT_BASE_URL="http://x", OPENAI_COMPAT_MODEL="gemma4",
+                       AI_BATCH_SIZE=4, AI_CONCURRENCY=1)
+    def test_unreadable_score_answer_is_split_and_retried(self):
+        from apps import ai as ai_mod
+        self.add_share()  # 5장 → 4·1 묶음
+        sizes = []
+
+        def fake_chat(system, content, **kw):
+            if isinstance(content, list):
+                n = sum(1 for c in content if c["type"] == "image_url")
+                sizes.append(n)
+                if n > 1:
+                    raise ai_mod.AIBadAnswer("AI 답을 읽지 못했어요.")  # 여러 장이면 잘려서 못 읽는다
+                return {"photos": [{"index": 1, "score": 7, "caption": "웃는 얼굴"}]}
+            if "후보" in system:
+                return {"summary": "", "picks": []}
+            return {"theme": "웃는 얼굴", "title": "10월"}
+
+        with mock.patch("apps.ai.openai_compat.chat_json", side_effect=fake_chat):
+            r = self.api.post(f"/api/groups/{self.group.id}/books", {"prompt": "2026년 10월 웃는 얼굴 2장"}, format="json")
+        book = Book.objects.get(id=r.json()["id"])
+        self.assertEqual(book.status, Book.DONE, book.error)
+        self.assertFalse(Photo.objects.filter(ai_score__isnull=True).exists())  # 나눠 물어 다 받았다
+        self.assertIn(2, sizes)
+
+    @override_settings(AI_PROVIDER="openai_compat", OPENAI_COMPAT_BASE_URL="http://x", OPENAI_COMPAT_MODEL="gemma4",
+                       AI_BATCH_SIZE=4, AI_CONCURRENCY=1)
+    def test_model_that_never_answers_photos_fails_with_reason(self):
+        from apps import ai as ai_mod
+        self.add_share()
+
+        def fake_chat(system, content, **kw):
+            if isinstance(content, list):
+                raise ai_mod.AIBadAnswer("AI 답을 읽지 못했어요.")
+            return {"theme": "", "title": "10월"}
+
+        with mock.patch("apps.ai.openai_compat.chat_json", side_effect=fake_chat):
+            r = self.api.post(f"/api/groups/{self.group.id}/books", {"prompt": "2026년 10월 베스트 2장"}, format="json")
+        book = Book.objects.get(id=r.json()["id"])
+        self.assertEqual(book.status, Book.FAILED)
+        self.assertIn("사진을 볼 수 있는 모델", book.error)
+
     def test_counts_nas_photos_and_skipped_videos(self):
         self.fake.items.append(Item(id=900, filename="MOV.mp4", taken_at=datetime(2026, 10, 9, tzinfo=UTC), width=1, height=1,
                                     cache_key="v", type="video", filesize=1, exif={}, tags=[], people=[]))

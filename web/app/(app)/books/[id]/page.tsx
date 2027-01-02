@@ -192,12 +192,12 @@ export default function BookPage() {
                                 {c?.notes ? (
                                     <>
                                         <SectionTitle>어린이집 알림장</SectionTitle>
-                                        <Link href={`/notes/print?book=${b.id}${c.notes.text ? "" : "&text=0"}`}
+                                        <Link href={`/notes/print?book=${b.id}${!c.notes.text ? "&text=0" : c.notes.photo_days ? "&photo_days=1" : ""}`}
                                               className="flex items-center gap-3.5 px-5 py-3.5 rounded-3xl bg-surface border border-line">
                                             <span className="w-10 h-10 rounded-xl bg-gold-soft text-gold flex items-center justify-center shrink-0"><LuFileDown size={19}/></span>
                                             <span className="flex-1 min-w-0">
                                                 <span className="block text-[14.5px] font-bold text-ink">알림장 PDF</span>
-                                                <span className="block text-[12px] text-ink3">고른 사진 {b.items.length}장{c.notes.text ? "과 그날의 글" : "으로 사진첩처럼"}</span>
+                                                <span className="block text-[12px] text-ink3">고른 사진 {b.items.length}장{!c.notes.text ? "으로 사진첩처럼" : c.notes.photo_days ? "과 그날의 글 (사진 있는 날만)" : "과 그날의 글"}</span>
                                             </span>
                                             <LuChevronRight size={18} className="text-ink4"/>
                                         </Link>
