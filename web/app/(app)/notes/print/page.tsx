@@ -1,6 +1,7 @@
 "use client";
 
 // 알림장 PDF: 여러 날을 한 문서로. ?from=&to=&source=&kind= 또는 ?ids=1,2
+// photos=none (사진 빼기) · text=0 (글 빼기) · book=<포토북> (AI 가 고른 사진만). 100편씩 끝까지 읽는다 (최대 1000편)
 // 하루는 새 쪽에서 시작하고(.dn + .dn), 사진은 쪽을 넘지 않게 크기를 묶는다(app/daynote.css @media print).
 // 사진을 다 받은 뒤에 'PDF로 저장'을 누를 수 있다 (덜 받은 채 인쇄하면 빈 칸이 찍힌다).
 import {useQuery} from "@tanstack/react-query";
@@ -27,10 +28,20 @@ function Print() {
     const theme = useDaynoteTheme();
     const [themeOpen, setThemeOpen] = useState(false);
     const query = new URLSearchParams();
-    for (const k of ["from", "to", "source", "kind", "ids"]) if (params.get(k)) query.set(k, params.get(k)!);
+    for (const k of ["from", "to", "source", "kind", "ids", "photos", "text", "book"]) if (params.get(k)) query.set(k, params.get(k)!);
     query.set("order", "asc");
     query.set("limit", "100");
-    const {data, isLoading} = useQuery({queryKey: ["notes-print", group.id, query.toString()], queryFn: () => api<NotePage>(`/groups/${group.id}/notes?${query}`)});
+    const {data, isLoading} = useQuery({queryKey: ["notes-print", group.id, query.toString()], queryFn: async () => {
+        const all: NotePage["items"] = [];
+        let after = "", more = false;
+        do {
+            const page = await api<NotePage>(`/groups/${group.id}/notes?${query}${after ? `&after=${after}` : ""}`);
+            all.push(...page.items);
+            more = page.more && !!page.next;
+            after = page.next ?? "";
+        } while (more && all.length < 1000);
+        return {items: all, more};
+    }});
     const items = data?.items ?? [];
 
     // 사진을 다 받았는지
@@ -55,7 +66,7 @@ function Print() {
                 {items.length ? (
                     <div className="px-5 py-3 flex items-center gap-3">
                         <p className="flex-1 text-[13px] text-ink3">
-                            {items.length}일 · 사진 {photos}장{data?.more ? " (앞 100편만)" : ""}
+                            {items.length}일 · 사진 {photos}장{data?.more ? " (앞 1000편만)" : ""}
                             {app ? <span className="block text-bad">앱에서는 아직 PDF 저장이 안 돼요. 휴대폰 브라우저에서 열어 주세요.</span> : null}
                         </p>
                         <Button onClick={() => window.print()} disabled={!ready || !!app} busy={!ready} className="shrink-0 !h-11">

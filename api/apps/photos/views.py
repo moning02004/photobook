@@ -422,8 +422,11 @@ class BookListView(APIView):
         if not Source.objects.filter(group=m.group).exists():
             return Response({"detail": "사진 모음이 없어요. 공유 링크나 NAS 앨범을 먼저 넣어 주세요."}, status=400)
         with transaction.atomic():
+            criteria = {"period": period} if period else {}
+            if isinstance(notes := request.data.get("notes"), dict):  # 키즈노트 알림장 PDF 로 볼 포토북 {text}
+                criteria["notes"] = {"text": bool(notes.get("text", True))}
             book = Book.objects.create(group=m.group, created_by=request.user, prompt=prompt, title=prompt[:40] or "포토북",
-                                       criteria={"period": period} if period else {})
+                                       criteria=criteria)
             if sources:
                 book.sources.set(sources)
             jobs.submit(jobs.run_book, book.id)

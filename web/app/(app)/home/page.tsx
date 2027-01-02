@@ -4,7 +4,7 @@ import {useQuery, useQueryClient} from "@tanstack/react-query";
 import Link from "next/link";
 import {useRouter} from "next/navigation";
 import {type FormEvent, useState} from "react";
-import {LuArrowUp, LuChevronRight, LuImagePlus, LuNotebookPen, LuRefreshCw, LuServer, LuSparkles} from "react-icons/lu";
+import {LuArrowUp, LuChevronRight, LuFileDown, LuImagePlus, LuNotebookPen, LuRefreshCw, LuServer, LuSparkles} from "react-icons/lu";
 import {shortDate} from "@/components/daynote/text";
 import {GroupSwitcher} from "@/components/group_switcher";
 import {BookCard, Tile} from "@/components/photo_bits";
@@ -115,8 +115,6 @@ export default function HomePage() {
                     </Card>
                 ) : null}
 
-                {hasKidsnote ? <KidsNotes groupId={group.id}/> : null}
-
                 {data.books.length ? (
                     <>
                         <SectionTitle right={<Link href="/books" className="text-[12.5px] text-ink3">모두 보기</Link>}>최근 포토북</SectionTitle>
@@ -125,6 +123,8 @@ export default function HomePage() {
                         </div>
                     </>
                 ) : null}
+
+                {hasKidsnote ? <KidsNotes groupId={group.id}/> : null}
 
                 {data.new_photos.length && data.new_count > 6 ? null : data.new_photos.length ? (
                     <>
@@ -145,14 +145,14 @@ export default function HomePage() {
     );
 }
 
-/** 어린이집 알림장 (키즈노트를 이었을 때만): 최근 세 편, 누르면 하루의 알림장 */
+/** 키즈노트 (이었을 때만, 포토북 다음의 덤): 최근 두 편과 알림장 PDF 만들기 */
 function KidsNotes({groupId}: {groupId: number}) {
-    const {data} = useQuery({queryKey: ["notes-latest", groupId], queryFn: () => api<NotePage>(`/groups/${groupId}/notes?limit=3`)});
+    const {data} = useQuery({queryKey: ["notes-latest", groupId], queryFn: () => api<NotePage>(`/groups/${groupId}/notes?limit=2`)});
     const rows = data?.items ?? [];
     if (!rows.length) return null;
     return (
         <>
-            <SectionTitle right={<Link href="/notes" className="text-[12.5px] text-ink3">모두 보기</Link>}>어린이집 알림장</SectionTitle>
+            <SectionTitle right={<Link href="/notes" className="text-[12.5px] text-ink3">모두 보기</Link>}>키즈노트 알림장</SectionTitle>
             <div className="rounded-3xl bg-surface border border-line divide-y divide-line overflow-hidden">
                 {rows.map((n) => {
                     const text = (n.title || n.content).replace(/\s+/g, " ").trim();
@@ -171,6 +171,14 @@ function KidsNotes({groupId}: {groupId: number}) {
                         </Link>
                     );
                 })}
+                <Link href="/notes/make" className="flex items-center gap-3 px-3 py-3 active:bg-fill">
+                    <span className="w-14 h-10 rounded-xl bg-gold-soft text-gold flex items-center justify-center shrink-0"><LuFileDown size={19}/></span>
+                    <span className="flex-1 min-w-0">
+                        <span className="block text-[14px] font-bold text-ink">알림장 PDF 만들기</span>
+                        <span className="block text-[12px] text-ink3">기간 · 사진 전체 / AI 추천 · 글 넣기</span>
+                    </span>
+                    <LuChevronRight size={17} className="text-ink4"/>
+                </Link>
             </div>
         </>
     );

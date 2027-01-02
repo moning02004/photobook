@@ -1,7 +1,7 @@
 """키즈노트 연결 (관리자만 넣고 고친다). 아이디·비밀번호는 돌려주지 않는다."""
 from datetime import date
 
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 from django.http import Http404
 from django.utils import timezone
 from rest_framework.response import Response
@@ -184,13 +184,17 @@ class CollectionStopView(APIView):
 
 # ---- 알림장: 글과 그 사진 (그룹 멤버 모두) ---------------------------------------------
 
-def note_items(rows) -> list[dict]:
-    """글 + 그 사진 + 생활 기록·공감·댓글 수 (있는 것만). 쿼리는 글 수와 상관없이 한 번 더"""
+def note_items(rows, only: set[int] | None = None) -> list[dict]:
+    """글 + 그 사진 + 생활 기록·공감·댓글 수 (있는 것만). 쿼리는 글 수와 상관없이 한 번 더.
+    only: 이 사진만 (AI 가 고른 포토북의 사진)"""
     from apps.kidsnote.extra import extract
     from apps.photos.models import Photo
     from apps.photos.serializers import note_json, photo_json
     photos: dict[int, list] = {}
-    for p in Photo.objects.filter(note_id__in=[n.id for n in rows]).exclude(key="").order_by("taken_at", "id"):
+    qs = Photo.objects.filter(note_id__in=[n.id for n in rows]).exclude(key="")
+    if only is not None:
+        qs = qs.filter(id__in=only)
+    for p in qs.order_by("taken_at", "id"):
         photos.setdefault(p.note_id, []).append(photo_json(p))
     return [note_json(n) | {"source_id": n.source_id, "child": n.source.name, "photos": photos.get(n.id, [])}
             | extract(n.raw) for n in rows]
@@ -205,13 +209,40 @@ def _day_param(request, name):
 
 class NoteListView(APIView):
     """GET ?source=&kind=report|album&q=&from=&to=&ids=1,2&before=<날짜>_<번호>&limit=  (최신순, 그룹 멤버)
-    from·to·ids 는 PDF 로 여러 날 한꺼번에 뽑을 때 (limit 최대 100). 본문이 암호화돼 있어 검색(q)은 읽어서 거른다"""
+    from·to·ids 는 PDF 로 여러 날 한꺼번에 뽑을 때 (limit 최대 100, order=asc 면 after=<날짜>_<번호> 로 다음 쪽).
+    PDF 고르기: photos=none (사진 빼기) · text=0 (글·생활 기록 빼기, 사진 없는 날은 빠짐)
+    · book=<포토북> (그 포토북이 고른 사진만, 기간·아이는 포토북 것). 본문이 암호화돼 있어 검색(q)은 읽어서 거른다"""
     PAGE = 20
 
     def get(self, request, group_id):
         membership(request.user, group_id)
         from apps.photos.models import Note, Photo
         qs = Note.objects.filter(source__group_id=group_id).select_related("source")
+        only = None
+        if (bid := request.query_params.get("book")) and bid.isdigit():
+            from apps.photos.models import Book
+            book = Book.objects.filter(id=int(bid), group_id=group_id).first()
+            if not book:
+                return Response({"detail": "포토북이 없어요."}, status=404)
+            only = set(book.items.values_list("photo_id", flat=True))
+            if sids := list(book.sources.values_list("id", flat=True)):
+                qs = qs.filter(source_id__in=sids)
+            c = book.criteria or {}
+            if c.get("start"):
+                qs = qs.filter(date__gte=date.fromisoformat(c["start"]))
+            if c.get("end"):
+                qs = qs.filter(date__lte=date.fromisoformat(c["end"]))
+        no_photos = request.query_params.get("photos") == "none"
+        no_text = request.query_params.get("text") == "0"
+        if no_photos and no_text:
+            return Response({"detail": "사진이나 글 중 하나는 넣어 주세요."}, status=400)
+        if no_photos:
+            only = set()
+        if no_text:  # 사진이 있는 날만
+            has = Photo.objects.filter(note_id=OuterRef("pk")).exclude(key="")
+            if only is not None:
+                has = has.filter(id__in=only)
+            qs = qs.filter(Exists(has))
         if (sid := request.query_params.get("source")) and sid.isdigit():
             qs = qs.filter(source_id=int(sid))
         if (kind := request.query_params.get("kind")) in (Note.REPORT, Note.ALBUM):
@@ -232,6 +263,13 @@ class NoteListView(APIView):
                 qs = qs.filter(Q(date__lt=d) | Q(date=d, id__lt=int(nid)))
             except ValueError:
                 return Response({"before": ["다음 쪽 값이 잘못됐어요."]}, status=400)
+        if (after := request.query_params.get("after")) and "_" in after:
+            day, _, nid = after.partition("_")
+            try:
+                d = date.fromisoformat(day)
+                qs = qs.filter(Q(date__gt=d) | Q(date=d, id__gt=int(nid)))
+            except ValueError:
+                return Response({"after": ["다음 쪽 값이 잘못됐어요."]}, status=400)
         try:
             limit = max(1, min(100, int(request.query_params.get("limit") or self.PAGE)))
         except ValueError:
@@ -246,10 +284,13 @@ class NoteListView(APIView):
                 more = True
                 break
             rows.append(n)
-        data = {"items": note_items(rows),
-                "next": f"{rows[-1].date.isoformat()}_{rows[-1].id}" if more and rows and order[0] == "-date" else None,
+        items = note_items(rows, only)
+        if no_text:
+            items = [n | {"content": "", "records": []} for n in items]
+        data = {"items": items,
+                "next": f"{rows[-1].date.isoformat()}_{rows[-1].id}" if more and rows else None,
                 "more": more}
-        if not before:  # 첫 쪽에만: 모은 양
+        if not before and not after:  # 첫 쪽에만: 모은 양
             from django.db.models import Count, Max, Min
             base = Note.objects.filter(source__group_id=group_id)
             agg = base.aggregate(notes=Count("id"), first=Min("date"), last=Max("date"))

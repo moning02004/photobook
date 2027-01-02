@@ -118,10 +118,14 @@ def run_book(book_id: int) -> None:
         Book.objects.filter(id=book_id).update(status=Book.RUNNING, progress="부탁 읽는 중", error="", started_at=timezone.now())
         source_ids = list(book.sources.values_list("id", flat=True))
         if not book.criteria.get("title"):  # 아직 안 읽은 부탁 (화면에서 고른 기간만 들어 있을 수 있다)
-            period = book.criteria.get("period")
+            period, notes = book.criteria.get("period"), book.criteria.get("notes")
             book.criteria = curate.parse_prompt(book.prompt, period=period)
             if period:
                 book.criteria["period"] = period
+            if notes:  # 알림장으로 볼 포토북: '2026년 5월 베스트' → '2026년 5월 알림장'
+                book.criteria["notes"] = notes
+                if book.criteria.get("title", "").endswith("베스트"):
+                    book.criteria["title"] = book.criteria["title"].removesuffix("베스트") + "알림장"
             Book.objects.filter(id=book_id).update(criteria=book.criteria, title=book.criteria["title"])
         progress("새 사진 확인 중")
         # 키즈노트는 전용 일꾼이 천천히 가져오므로 기다리지 않고 지금까지 가져온 것으로

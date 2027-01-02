@@ -401,6 +401,40 @@ class FlowTest(Base):
         self.assertEqual(len(self.kn.downloads), before)
         self.assertIn("36.5", Note.objects.get(external_id=12).raw)
 
+    def test_notes_pdf_choices_all_ai_text(self):
+        from apps.photos.models import Book, BookItem
+        self.connect()
+        src = self.add_child()
+        url = f"/api/groups/{self.group.id}/notes?order=asc&limit=100"
+        days = lambda q: [(x["date"], len(x["photos"]), bool(x["content"])) for x in self.api.get(url + q).json()["items"]]  # noqa: E731
+        every = days("")
+        with_photos = [d for d in every if d[1]]
+        self.assertTrue(0 < len(with_photos) < len(every))
+        # 글 빼기: 사진 있는 날만, 글은 비움
+        self.assertEqual(days("&text=0"), [(d, n, False) for d, n, _ in with_photos])
+        # 사진 빼기: 모든 날, 사진 없이
+        self.assertEqual(days("&photos=none"), [(d, 0, t) for d, _, t in every])
+        self.assertEqual(self.api.get(url + "&photos=none&text=0").status_code, 400)
+        # 다음 쪽 (오래된 순)
+        p1 = self.api.get(url.replace("limit=100", "limit=2")).json()
+        p2 = self.api.get(url.replace("limit=100", "limit=100") + f"&after={p1['next']}").json()
+        self.assertEqual([x["date"] for x in p1["items"] + p2["items"]], [d for d, _, _ in every])
+        # AI 추천: 포토북이 고른 사진만
+        r = self.api.post(f"/api/groups/{self.group.id}/books", {"prompt": "웃는 사진", "start": "2026-10-01", "end": "2026-10-31",
+                                                                  "source_ids": [src.id], "notes": {"text": False}}, format="json")
+        self.assertEqual(r.status_code, 201)
+        book = Book.objects.get(id=r.json()["id"])
+        self.assertEqual(book.criteria["notes"], {"text": False})
+        if book.status == Book.DONE:
+            self.assertTrue(book.title.endswith("알림장"), book.title)
+        picked = Photo.objects.filter(source=src, note__isnull=False).order_by("taken_at").first()
+        BookItem.objects.filter(book=book).delete()
+        BookItem.objects.create(book=book, photo=picked, position=0)
+        Book.objects.filter(id=book.id).update(criteria={"start": "2026-10-01", "end": "2026-10-31", "notes": {"text": False}})
+        self.assertEqual(days(f"&book={book.id}&text=0"), [(picked.note.date.isoformat(), 1, False)])
+        self.assertEqual(sum(n for _, n, _ in days(f"&book={book.id}")), 1)  # 글은 모든 날, 사진은 고른 것만
+        self.assertEqual(self.api.get(url + "&book=999999").status_code, 404)
+
     def test_nas_gets_taken_date_not_upload_date(self):
         import io
 

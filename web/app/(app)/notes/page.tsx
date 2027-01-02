@@ -6,8 +6,7 @@ import Link from "next/link";
 import {useRouter} from "next/navigation";
 import {useEffect, useRef, useState} from "react";
 import {LuFileDown, LuSearch, LuX} from "react-icons/lu";
-import {DaynoteThemePicker} from "@/components/daynote/theme_picker";
-import {Button, Chip, Empty, Field, Loading, PageHeader, Sheet, Spinner, inputClass} from "@/components/ui";
+import {Chip, Empty, Loading, PageHeader, Spinner} from "@/components/ui";
 import {api} from "@/lib/api";
 import {useCurrentGroup} from "@/lib/group";
 import type {DayNote, NotePage, Source} from "@/lib/types";
@@ -15,13 +14,13 @@ import type {DayNote, NotePage, Source} from "@/lib/types";
 const WEEKDAY = ["일", "월", "화", "수", "목", "금", "토"];
 
 export default function NotesPage() {
+    const router = useRouter();
     const group = useCurrentGroup()!;
     const [source, setSource] = useState<number | null>(null);
     const [kind, setKind] = useState<"" | "report" | "album">("");
     const [searching, setSearching] = useState(false);
     const [typed, setTyped] = useState("");
     const [q, setQ] = useState("");
-    const [pdfOpen, setPdfOpen] = useState(false);
     useEffect(() => { const t = setTimeout(() => setQ(typed.trim()), 300); return () => clearTimeout(t); }, [typed]);
 
     const {data: sources} = useQuery({queryKey: ["sources", group.id], queryFn: () => api<Source[]>(`/groups/${group.id}/sources`)});
@@ -71,7 +70,7 @@ export default function NotesPage() {
                             className="w-10 h-10 rounded-full flex items-center justify-center text-ink2 cursor-pointer sm:hover:bg-fill">
                         {searching ? <LuX size={19}/> : <LuSearch size={19}/>}
                     </button>
-                    <button onClick={() => setPdfOpen(true)} className="h-9 px-3 rounded-full bg-fill text-ink text-[13px] font-bold inline-flex items-center gap-1.5 cursor-pointer">
+                    <button onClick={() => router.push(`/notes/make${source ? `?source=${source}` : ""}`)} className="h-9 px-3 rounded-full bg-fill text-ink text-[13px] font-bold inline-flex items-center gap-1.5 cursor-pointer">
                         <LuFileDown size={15}/>PDF
                     </button>
                 </span>
@@ -112,7 +111,6 @@ export default function NotesPage() {
                     </div>
                 )}
             </div>
-            <PdfSheet key={String(pdfOpen)} open={pdfOpen} onClose={() => setPdfOpen(false)} source={source} kind={kind}/>
         </div>
     );
 }
@@ -148,48 +146,5 @@ function NoteRow({n, showChild}: {n: DayNote; showChild: boolean}) {
                 ) : null}
             </span>
         </Link>
-    );
-}
-
-const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-type RangeKey = "month" | "last" | "3m" | "custom";
-const RANGES: {key: RangeKey; label: string; range: () => {start: string; end: string}}[] = [
-    {key: "month", label: "이번 달", range: () => { const t = new Date(); return {start: iso(new Date(t.getFullYear(), t.getMonth(), 1)), end: iso(t)}; }},
-    {key: "last", label: "지난달", range: () => { const t = new Date(); return {start: iso(new Date(t.getFullYear(), t.getMonth() - 1, 1)), end: iso(new Date(t.getFullYear(), t.getMonth(), 0))}; }},
-    {key: "3m", label: "최근 3개월", range: () => { const t = new Date(); return {start: iso(new Date(t.getFullYear(), t.getMonth() - 3, t.getDate())), end: iso(t)}; }},
-    {key: "custom", label: "직접", range: () => ({start: "", end: ""})},
-];
-
-/** 여러 날을 PDF 로: 기간·꾸미기를 고르면 인쇄 화면으로 (거기서 'PDF로 저장') */
-function PdfSheet({open, onClose, source, kind}: {open: boolean; onClose: () => void; source: number | null; kind: string}) {
-    const router = useRouter();
-    const [key, setKey] = useState<RangeKey>("last");
-    const [custom, setCustom] = useState({start: "", end: ""});
-    const {start, end} = key === "custom" ? custom : RANGES.find((r) => r.key === key)!.range();
-    const bad = !start || !end || end < start;
-    const go = () => {
-        const p = new URLSearchParams({from: start, to: end});
-        if (source) p.set("source", String(source));
-        if (kind) p.set("kind", kind);
-        router.push(`/notes/print?${p}`);
-    };
-    return (
-        <Sheet open={open} onClose={onClose} title="알림장 PDF로 저장">
-            <div className="flex flex-col gap-4">
-                <Field label="기간" hint="하루가 한 쪽에서 시작해요. 한 번에 100편까지.">
-                    <div className="flex gap-1.5 flex-wrap">
-                        {RANGES.map((r) => <Chip key={r.key} active={key === r.key} onClick={() => setKey(r.key)}>{r.label}</Chip>)}
-                    </div>
-                </Field>
-                {key === "custom" ? (
-                    <div className="grid grid-cols-2 gap-2">
-                        <Field label="부터"><input type="date" className={inputClass} value={custom.start} onChange={(e) => setCustom((c) => ({...c, start: e.target.value}))}/></Field>
-                        <Field label="까지"><input type="date" className={inputClass} value={custom.end} onChange={(e) => setCustom((c) => ({...c, end: e.target.value}))}/></Field>
-                    </div>
-                ) : null}
-                <Field label="꾸미기"><DaynoteThemePicker/></Field>
-                <Button onClick={go} disabled={bad}>미리 보기</Button>
-            </div>
-        </Sheet>
     );
 }

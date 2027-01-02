@@ -33,6 +33,7 @@ export type Per = {unit: "month" | "week" | "day"; n: number}
 export type Criteria = {
     start: string | null; end: string | null; count: number; theme: string; title: string
     per?: Per; sharp?: boolean
+    notes?: {text: boolean}  // 키즈노트 알림장 PDF 로 볼 포토북
     ai?: {start?: string | null; end?: string | null; count?: number | null; per?: Per | null; theme?: string; title?: string}
 }
 
