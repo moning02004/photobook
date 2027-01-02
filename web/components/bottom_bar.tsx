@@ -2,15 +2,14 @@
 
 import {usePathname, useRouter} from "next/navigation";
 import {useEffect} from "react";
-import {LuBookImage, LuHouse, LuImages, LuNotebookPen, LuSettings} from "react-icons/lu";
+import {LuBookImage, LuHouse, LuImages, LuSettings} from "react-icons/lu";
 
-// 다섯 탭. 포토북 만들기는 홈의 입력칸과 포토북 탭의 '만들기'에서.
+// 네 탭. 포토북 만들기는 홈의 입력칸과 포토북 탭의 '만들기'에서. 알림장(/notes)은 홈 안의 섹션이라 홈 탭에 속한다.
 const ITEMS = [
-    {path: "/home", name: "홈", icon: LuHouse},
-    {path: "/photos", name: "사진", icon: LuImages},
-    {path: "/notes", name: "알림장", icon: LuNotebookPen},
-    {path: "/books", name: "포토북", icon: LuBookImage},
-    {path: "/settings", name: "설정", icon: LuSettings},
+    {path: "/home", name: "홈", icon: LuHouse, also: ["/notes"]},
+    {path: "/photos", name: "사진", icon: LuImages, also: []},
+    {path: "/books", name: "포토북", icon: LuBookImage, also: []},
+    {path: "/settings", name: "설정", icon: LuSettings, also: []},
 ];
 
 // 탭 첫 화면 (앱의 안드로이드 뒤로 규칙과 같게 — app/src/links.ts TAB_ROOTS)
@@ -26,10 +25,10 @@ export function BottomBar() {
     return (
         <nav aria-label="메뉴"
              className="no-print fixed left-1/2 -translate-x-1/2 w-[calc(100%-32px)] max-w-[520px] bottom-[calc(var(--safe-bottom)+8px)] z-30
-                        grid grid-cols-5 h-[58px] p-[5px] rounded-full night night-bar border border-line
+                        grid grid-cols-4 h-[58px] p-[5px] rounded-full night night-bar border border-line
                         shadow-[0_10px_30px_rgba(10,14,12,0.35)]">
             {ITEMS.map((item) => {
-                const active = pathname === item.path || pathname.startsWith(item.path + "/");
+                const active = [item.path, ...item.also].some((p) => pathname === p || pathname.startsWith(p + "/"));
                 return (
                     <button key={item.path} onClick={() => router.push(item.path)} aria-label={item.name}
                             aria-current={active ? "page" : undefined}

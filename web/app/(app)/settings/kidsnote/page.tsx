@@ -5,6 +5,7 @@ import {useQuery} from "@tanstack/react-query";
 import Link from "next/link";
 import {LuChevronRight} from "react-icons/lu";
 import {AdminNas} from "@/components/admin_nas";
+import {DaynoteThemePicker} from "@/components/daynote/theme_picker";
 import {Collections, KidsnoteSection} from "@/components/settings_kidsnote";
 import {Card, PageHeader, SectionTitle} from "@/components/ui";
 import {api} from "@/lib/api";
@@ -28,6 +29,8 @@ export default function KidsnoteSettingsPage() {
                         <AdminNas group={group}/>
                     </>
                 ) : null}
+                <SectionTitle>알림장 꾸미기</SectionTitle>
+                <DaynoteThemePicker/>
                 <Link href="/notes" className="mt-6 flex items-center justify-between rounded-3xl bg-surface border border-line px-5 py-4 text-[14.5px] font-bold text-ink">
                     모은 알림장 보기<LuChevronRight size={18} className="text-ink4"/>
                 </Link>

@@ -115,7 +115,7 @@ export default function HomePage() {
                     </Card>
                 ) : null}
 
-                {hasKidsnote ? <LatestNote groupId={group.id}/> : null}
+                {hasKidsnote ? <KidsNotes groupId={group.id}/> : null}
 
                 {data.books.length ? (
                     <>
@@ -145,25 +145,33 @@ export default function HomePage() {
     );
 }
 
-/** 최근 알림장 한 편 (키즈노트를 이었을 때만) */
-function LatestNote({groupId}: {groupId: number}) {
-    const {data} = useQuery({queryKey: ["notes-latest", groupId], queryFn: () => api<NotePage>(`/groups/${groupId}/notes?limit=1`)});
-    const n = data?.items[0];
-    if (!n) return null;
-    const text = (n.title || n.content).replace(/\s+/g, " ").trim();
+/** 어린이집 알림장 (키즈노트를 이었을 때만): 최근 세 편, 누르면 하루의 알림장 */
+function KidsNotes({groupId}: {groupId: number}) {
+    const {data} = useQuery({queryKey: ["notes-latest", groupId], queryFn: () => api<NotePage>(`/groups/${groupId}/notes?limit=3`)});
+    const rows = data?.items ?? [];
+    if (!rows.length) return null;
     return (
         <>
-            <SectionTitle right={<Link href="/notes" className="text-[12.5px] text-ink3">모두 보기</Link>}>최근 알림장</SectionTitle>
-            <Link href={`/notes/${n.id}`} className="flex gap-3.5 rounded-3xl bg-surface border border-line p-3.5 active:opacity-80">
-                {n.photos[0] ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={n.photos[0].thumb_url} alt="" className="w-20 h-20 rounded-2xl object-cover shrink-0"/>
-                ) : <span className="w-20 h-20 rounded-2xl bg-gold-soft text-gold flex items-center justify-center shrink-0"><LuNotebookPen size={24}/></span>}
-                <span className="flex-1 min-w-0 py-0.5">
-                    <span className="block text-[12px] font-bold text-gold">{shortDate(n.date)}{n.photos.length ? ` · 사진 ${n.photos.length}장` : ""}</span>
-                    <span className="mt-1 text-[14px] leading-snug text-ink line-clamp-3">{text || (n.photos.length ? "사진만 있는 날" : n.records.length ? "생활 기록만 있는 날" : "내용 없음")}</span>
-                </span>
-            </Link>
+            <SectionTitle right={<Link href="/notes" className="text-[12.5px] text-ink3">모두 보기</Link>}>어린이집 알림장</SectionTitle>
+            <div className="rounded-3xl bg-surface border border-line divide-y divide-line overflow-hidden">
+                {rows.map((n) => {
+                    const text = (n.title || n.content).replace(/\s+/g, " ").trim();
+                    return (
+                        <Link key={n.id} href={`/notes/${n.id}`} className="flex items-center gap-3 p-3 active:bg-fill">
+                            {n.photos[0] ? (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img src={n.photos[0].thumb_url} alt="" className="w-14 h-14 rounded-xl object-cover shrink-0"/>
+                            ) : <span className="w-14 h-14 rounded-xl bg-gold-soft text-gold flex items-center justify-center shrink-0"><LuNotebookPen size={20}/></span>}
+                            <span className="flex-1 min-w-0">
+                                <span className="block text-[12px] font-bold text-gold">{shortDate(n.date)}{n.photos.length ? ` · 사진 ${n.photos.length}장` : ""}</span>
+                                <span className="mt-0.5 text-[14px] leading-snug text-ink line-clamp-2">
+                                    {text || (n.photos.length ? "사진만 있는 날" : n.records.length ? "생활 기록만 있는 날" : "내용 없음")}
+                                </span>
+                            </span>
+                        </Link>
+                    );
+                })}
+            </div>
         </>
     );
 }

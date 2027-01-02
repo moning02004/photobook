@@ -4,11 +4,12 @@ import {useQuery, useQueryClient} from "@tanstack/react-query";
 import {useRouter, useSearchParams} from "next/navigation";
 import {Suspense, useEffect, useMemo, useRef, useState} from "react";
 import toast from "react-hot-toast";
-import {LuImagePlus} from "react-icons/lu";
+import {LuImagePlus, LuX} from "react-icons/lu";
 import {Tile} from "@/components/photo_bits";
 import {Chip, Empty, Loading, PageHeader, Spinner} from "@/components/ui";
 import {api, toastError} from "@/lib/api";
 import {monthKey, monthTitle} from "@/lib/format";
+import {dismissError, useDismissedErrors} from "@/lib/dismissed";
 import {useCurrentGroup} from "@/lib/group";
 import {uploadPhotos, usePhotos} from "@/lib/photos";
 import type {Photo, Source} from "@/lib/types";
@@ -31,6 +32,7 @@ function Photos() {
     const list = usePhotos(group.id, {source, onlyNew});
     const syncing = sources?.filter((s) => s.sync_status === "running") ?? [];
     const problems = sources?.filter((s) => s.sync_error && s.sync_status !== "running") ?? [];
+    const dismissed = useDismissedErrors();
     // 가져오기가 끝나면 사진을 다시 읽는다
     const wasSyncing = useRef(false);
     useEffect(() => {
@@ -97,11 +99,17 @@ function Photos() {
             {syncing.length > 0 ? (
                 <p className="mx-5 my-2 flex items-center gap-2 text-[13px] text-ink3"><Spinner/>&apos;{syncing[0].name}&apos;에서 사진을 가져오는 중이에요…</p>
             ) : null}
-            {problems.map((s) => (
-                <button key={s.id} onClick={() => router.push("/settings")}
-                        className="mx-5 my-1.5 block w-[calc(100%-40px)] text-left rounded-xl bg-bad-soft px-3.5 py-2.5 text-[13px] text-bad cursor-pointer">
-                    <b>{s.name}</b> · {s.sync_error}
-                </button>
+            {problems.filter((s) => !dismissed(s.id, s.sync_error)).map((s) => (
+                <div key={s.id} className="mx-5 my-1.5 flex items-start gap-1 rounded-xl bg-bad-soft text-bad">
+                    <button onClick={() => router.push(s.kind === "kidsnote" ? "/settings/kidsnote" : "/settings/sources")}
+                            className="flex-1 min-w-0 text-left pl-3.5 py-2.5 text-[13px] cursor-pointer">
+                        <b>{s.name}</b> · {s.sync_error}
+                    </button>
+                    <button aria-label={`${s.name} 오류 끄기`} onClick={() => dismissError(s.id, s.sync_error)}
+                            className="shrink-0 w-10 h-10 flex items-center justify-center rounded-xl cursor-pointer sm:hover:bg-bad/10">
+                        <LuX size={17}/>
+                    </button>
+                </div>
             ))}
             {list.isLoading ? <Loading/> : days.length === 0 ? (
                 <Empty title={onlyNew ? "새 사진이 없어요" : syncing.length > 0 ? "사진을 가져오고 있어요" : "아직 사진이 없어요"}

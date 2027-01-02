@@ -65,7 +65,7 @@ export default function NotesPage() {
 
     return (
         <div>
-            <PageHeader title="알림장" right={total ? (
+            <PageHeader back="/home" title="어린이집 알림장" right={total ? (
                 <span className="flex items-center gap-1">
                     <button aria-label="글 찾기" onClick={() => { setSearching((v) => !v); if (searching) setTyped(""); }}
                             className="w-10 h-10 rounded-full flex items-center justify-center text-ink2 cursor-pointer sm:hover:bg-fill">
